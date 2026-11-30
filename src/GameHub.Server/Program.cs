@@ -1,6 +1,7 @@
 using GameHub.Server;
 using GameHub.Server.Controllers;
 using GameHub.Server.Infrastructure;
+using GameHub.Server.Redis;
 using GameHub.Server.Auth;
 using Microsoft.Extensions.Options;
 using System.Text;
@@ -130,7 +131,8 @@ var steamNewsController = new SteamNewsController(new SteamClient(httpClient) , 
 var rerankerUrl = string.Equals(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_ENABLED"), "false", StringComparison.OrdinalIgnoreCase)
     ? null : new Uri(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_URL") ?? "http://127.0.0.1:18083");
 var recommendations = new SemanticRecommendations(httpClient, rawgClient, embeddingsUrl, qdrantUrl, rerankerUrl);
-var recommendationsController = new RecommendationsController(recommendations, database);
+using var recommendationCache = await RecommendationCache.ConnectAsync(embeddingsUrl, qdrantUrl, rerankerUrl);
+var recommendationsController = new RecommendationsController(recommendations, database, recommendationCache);
 router.Register("GET", "/health", healthController.CheckHealthAsync);
 router.Register("GET", "/health/db", healthController.CheckDatabaseAsync);
 router.Register("GET", "/", homeController.IndexAsync);

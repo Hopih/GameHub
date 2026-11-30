@@ -2,11 +2,12 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using GameHub.Server.Infrastructure;
+using GameHub.Server.Redis;
 using Npgsql;
 
 namespace GameHub.Server.Controllers;
 
-public sealed class RecommendationsController(SemanticRecommendations recommendations, Database database)
+public sealed class RecommendationsController(SemanticRecommendations recommendations, Database database, RecommendationCache cache)
 {
     public async Task PersonalAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
@@ -39,7 +40,9 @@ public sealed class RecommendationsController(SemanticRecommendations recommenda
         JsonElement[] results;
         try
         {
-            results = await recommendations.FindForFavoritesAsync(favorites, timeout.Token);
+            results = favorites.Count == 0 ? [] : await cache.GetOrCreateAsync("personal",
+                new { userId, games = favorites.Select(f => new { f.Id, f.Game }) },
+                () => recommendations.FindForFavoritesAsync(favorites, timeout.Token), timeout.Token);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
         {
@@ -88,7 +91,9 @@ public sealed class RecommendationsController(SemanticRecommendations recommenda
         SemanticRecommendations.RecommendationResult result;
         try
         {
-            result = await recommendations.FindAsync(description, tags.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), timeout.Token);
+            tags = tags.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            result = await cache.GetOrCreateAsync("search", new { description, tags },
+                () => recommendations.FindAsync(description, tags, timeout.Token), timeout.Token);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidDataException)
         {
