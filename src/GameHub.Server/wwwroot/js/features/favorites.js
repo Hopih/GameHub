@@ -8,8 +8,9 @@ export function createFavorites(session) {
     let accountVersion = 0;
     let loading = null;
 
-    function publish() {
-        listeners.forEach(listener => listener());
+    // changed означает, что сервер сохранил изменение избранного и подборку пора обновить.
+    function publish(changed = false) {
+        listeners.forEach(listener => listener(changed));
     }
 
     function load() {
@@ -83,7 +84,7 @@ export function createFavorites(session) {
                 if (version !== accountVersion) return;
                 if (remove) games.delete(game.id);
                 else games.set(game.id, game);
-                publish();
+                publish(true);
                 return !remove;
             } finally {
                 if (version === accountVersion) updating.delete(game.id);
@@ -91,16 +92,13 @@ export function createFavorites(session) {
         },
         
         async clear() {
-            try{
-                if (status !== "ready") await load();
-                if (games.size === 0) return;
-                await session.request("/favorites/clear", { method: "DELETE" });
-                games.clear();
-                publish();
-            }
-            finally{
-                accountVersion++;
-            }
+            const version = accountVersion;
+            if (status !== "ready") await load();
+            if (version !== accountVersion || !session.profile || games.size === 0) return;
+            await session.request("/favorites/clear", { method: "DELETE" });
+            if (version !== accountVersion) return;
+            games.clear();
+            publish(true);
         },
         
         subscribe(listener) {
@@ -122,8 +120,12 @@ export function bindFavoriteControls(favorites, session, openLogin, notify) {
     });
     
     clear?.addEventListener("click", async () => {
-        favorites.clear()
-    })
+        try {
+            await favorites.clear();
+        } catch (error) {
+            if (session.profile) notify(error.message);
+        }
+    });
 
     document.addEventListener("favorite-toggle", async event => {
         if (!session.profile) {

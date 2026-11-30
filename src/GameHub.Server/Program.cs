@@ -130,7 +130,7 @@ var steamNewsController = new SteamNewsController(new SteamClient(httpClient) , 
 var rerankerUrl = string.Equals(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_ENABLED"), "false", StringComparison.OrdinalIgnoreCase)
     ? null : new Uri(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_URL") ?? "http://127.0.0.1:18083");
 var recommendations = new SemanticRecommendations(httpClient, rawgClient, embeddingsUrl, qdrantUrl, rerankerUrl);
-var recommendationsController = new RecommendationsController(recommendations);
+var recommendationsController = new RecommendationsController(recommendations, database);
 router.Register("GET", "/health", healthController.CheckHealthAsync);
 router.Register("GET", "/health/db", healthController.CheckDatabaseAsync);
 router.Register("GET", "/", homeController.IndexAsync);
@@ -139,6 +139,7 @@ router.Register("GET", "/recommendations", homeController.RecommendationsAsync);
 router.Register("GET","/games", gamesController.GetAllAsync);
 router.Register("GET", "/games/featured", gamesController.GetFeaturedAsync);
 router.Register("POST", "/games/recommendations", recommendationsController.SearchAsync);
+router.RegisterProtected("GET", "/games/recommendations/personal", tokenService, recommendationsController.PersonalAsync);
 router.Register("GET", "/steam/search", steamNewsController.SearchAsync);
 router.Register("GET", "/steam/news", steamNewsController.GetNewsAsync);
 router.Register("POST", "/register", authorizeController.RegisterAsync);

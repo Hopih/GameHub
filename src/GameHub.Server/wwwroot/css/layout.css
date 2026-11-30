@@ -166,6 +166,10 @@ main[data-current-page="library"] #catalog-title {
     gap: 12px;
 }
 
+#personal-recommendations:not([hidden]) + #recommended-results {
+    margin-top: 32px;
+}
+
 .recommendation-form label {
     font-weight: 650;
 }

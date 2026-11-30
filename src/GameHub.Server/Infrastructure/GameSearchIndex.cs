@@ -43,6 +43,28 @@ internal sealed class GameSearchIndex(HttpClient http, Uri url)
         }).ToArray();
     }
 
+    public async Task<JsonElement[]> FindSimilarAsync(string version, int[] seeds, int[] excludedIds, int limit,
+        CancellationToken token)
+    {
+        var collection = Alias(version);
+        // Для поиска по ID Qdrant нужен вектор каждой переданной игры, поэтому проверяем их наличие.
+        var indexed = await FindExistingAsync(collection, seeds, token);
+        if (indexed.Count == 0)
+            return [];
+
+        using var response = await http.PostAsJsonAsync(CollectionUri(collection, "/points/query"), new
+        {
+            // Оценка кандидата определяется его сходством с самой близкой игрой из избранного.
+            query = new { recommend = new { positive = seeds.Where(indexed.Contains).ToArray(), strategy = "best_score" } },
+            filter = new { must_not = new[] { new { has_id = excludedIds } } },
+            limit,
+            with_payload = new[] { "game" }
+        }, token);
+        var result = await ReadResultAsync(response, token);
+        return result.GetProperty("points").EnumerateArray()
+            .Select(point => point.GetProperty("payload").GetProperty("game")).ToArray();
+    }
+
     public async Task SaveRankingTextsAsync(string version, GameRankingDocument[] documents, CancellationToken token)
     {
         using var response = await http.PostAsJsonAsync(CollectionUri(Alias(version), "/points/batch?wait=true"), new

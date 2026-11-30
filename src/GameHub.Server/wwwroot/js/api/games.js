@@ -5,6 +5,10 @@ async function getGameList(url, options) {
         throw new Error(message || `Games request failed: ${response.status}`);
     }
 
+    return readGameList(response);
+}
+
+async function readGameList(response) {
     const data = await response.json();
     if (!Array.isArray(data.results) || !data.results.every(game =>
         Number.isInteger(game.id) && typeof game.name === "string")) {
@@ -42,6 +46,14 @@ export async function getRecommendations(description, tags = []) {
     });
     if (!Array.isArray(data.tags) || !data.tags.every(tag => typeof tag === "string")) {
         throw new Error("Unexpected recommendation tags");
+    }
+    return data;
+}
+
+export async function getPersonalRecommendations(session) {
+    const data = await readGameList(await session.request("/games/recommendations/personal"));
+    if (typeof data.enabled !== "boolean" || typeof data.hasFavorites !== "boolean") {
+        throw new Error("Unexpected personal recommendations response");
     }
     return data;
 }

@@ -12,6 +12,8 @@ public sealed class SemanticRecommendations
     private const int TagLimit = 3;
     private const int TagSearchLimit = 8;
     private const int GameLimit = 12;
+    private const int FavoriteSeedLimit = 8;
+    private const int FavoriteGenreLimit = 5;
     private const int RawgPageSize = 40;
     private const int RawgPageLimit = 3;
     private const double MinBestTagScore = 0.82;
@@ -82,6 +84,89 @@ public sealed class SemanticRecommendations
             select (name, tag);
         _tagNames = names.Concat(rawgNames).ToLookup(entry => NormalizeWords(entry.Item1), entry => entry.Item2);
     }
+
+    public async Task<JsonElement[]> FindForFavoritesAsync(IReadOnlyList<(int Id, JsonElement Game)> favorites,
+        CancellationToken cancellationToken)
+    {
+        if (favorites.Count == 0)
+            return [];
+
+        // Контроллер передаёт игры от новых отметок к старым. Для поиска берём последние восемь.
+        var seeds = favorites.Take(FavoriteSeedLimit).ToArray();
+        var seedIds = seeds.Select(game => game.Id).ToArray();
+        // Из выдачи исключаем всё избранное, включая игры за пределами восьми последних.
+        var excludedIds = favorites.Select(game => game.Id).ToHashSet();
+        using (var lookup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            // Если индекс долго отвечает, оставляем время на поиск по жанрам в RAWG.
+            lookup.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                var version = await _embeddings.GetModelVersionAsync(lookup.Token);
+                var indexed = await _games.FindSimilarAsync(version, seedIds, excludedIds.ToArray(), GameLimit, lookup.Token);
+                if (indexed.Length > 0)
+                    return indexed;
+            }
+            catch (Exception error) when (error is HttpRequestException or JsonException or InvalidDataException
+                || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                Console.Error.WriteLine($"Поиск по индексу избранного недоступен ({error.GetType().Name}). Используем каталог RAWG.");
+            }
+        }
+
+        var genres = seeds.ToDictionary(seed => seed.Id, seed => ReadGenreSlugs(seed.Game));
+        // Если в сохранённой карточке нет жанров, загружаем их из RAWG по ID игры.
+        var missing = seedIds.Where(id => genres[id].Count == 0).ToArray();
+        if (missing.Length > 0)
+        {
+            var json = await _rawgClient.GetGamesAsync(pageSize: missing.Length, ids: missing, cancellationToken: cancellationToken);
+            var data = JsonSerializer.Deserialize<JsonElement>(json);
+            foreach (var game in data.GetProperty("results").EnumerateArray())
+            {
+                var id = game.GetProperty("id").GetInt32();
+                if (missing.Contains(id))
+                    genres[id] = ReadGenreSlugs(game);
+            }
+        }
+
+        var topGenres = genres.Values.SelectMany(slugs => slugs).GroupBy(slug => slug)
+            .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.Ordinal)
+            .Take(FavoriteGenreLimit).Select(group => group.Key);
+        var pages = await Task.WhenAll(topGenres.Select(async genre =>
+        {
+            var json = await _rawgClient.GetGamesAsync(pageSize: RawgPageSize, genre: genre, cancellationToken: cancellationToken);
+            return JsonSerializer.Deserialize<JsonElement>(json).GetProperty("results").EnumerateArray().ToArray();
+        }));
+
+        return pages.SelectMany(page => page)
+            // Набор уже содержит избранное. Add также отсекает повторы между страницами жанров.
+            .Where(game => excludedIds.Add(game.GetProperty("id").GetInt32()))
+            .Select(game =>
+            {
+                var slugs = ReadGenreSlugs(game);
+                // Берём лучшее совпадение с одной из избранных игр по доле общих жанров.
+                var score = genres.Values.Max(seed =>
+                {
+                    var overlap = seed.Count(slugs.Contains);
+                    return (double)overlap / Math.Max(1, seed.Count + slugs.Count - overlap);
+                });
+                return (Game: game, Score: score);
+            })
+            .Where(candidate => candidate.Score > 0)
+            .OrderByDescending(candidate => candidate.Score)
+            .ThenByDescending(candidate => candidate.Game.GetProperty("added").GetInt32())
+            .ThenBy(candidate => candidate.Game.GetProperty("id").GetInt32())
+            .Take(GameLimit)
+            .Select(candidate => candidate.Game).ToArray();
+    }
+
+    private static HashSet<string> ReadGenreSlugs(JsonElement game) =>
+        game.ValueKind == JsonValueKind.Object && game.TryGetProperty("genres", out var genres) && genres.ValueKind == JsonValueKind.Array
+            ? genres.EnumerateArray().Where(genre => genre.ValueKind == JsonValueKind.Object
+                    && genre.TryGetProperty("slug", out var slug) && slug.ValueKind == JsonValueKind.String)
+                .Select(genre => genre.GetProperty("slug").GetString()!).Where(slug => !string.IsNullOrWhiteSpace(slug))
+                .ToHashSet(StringComparer.Ordinal)
+            : [];
 
     public async Task<RecommendationResult> FindAsync(string description, string[] terms, CancellationToken cancellationToken)
     {

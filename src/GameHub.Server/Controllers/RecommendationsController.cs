@@ -1,11 +1,59 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text.Json;
 using GameHub.Server.Infrastructure;
+using Npgsql;
 
 namespace GameHub.Server.Controllers;
 
-public sealed class RecommendationsController(SemanticRecommendations recommendations)
+public sealed class RecommendationsController(SemanticRecommendations recommendations, Database database)
 {
+    public async Task PersonalAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var favorites = new List<(int Id, JsonElement Game)>();
+        bool enabled;
+        await using (var connection = await database.OpenConnectionAsync(timeout.Token))
+        {
+            // При включённой настройке LEFT JOIN вернёт строку даже с пустым избранным.
+            await using var command = new NpgsqlCommand("""
+                SELECT f.rawg_game_id, f.game
+                FROM public.user_recommendation_settings s
+                LEFT JOIN public.user_favorites f USING (user_id)
+                WHERE s.user_id = @userId AND s.by_personal
+                ORDER BY f.added_at DESC, f.rawg_game_id;
+                """, connection);
+            command.Parameters.AddWithValue("userId", userId);
+
+            await using var reader = await command.ExecuteReaderAsync(timeout.Token);
+            enabled = await reader.ReadAsync(timeout.Token);
+            if (enabled && !reader.IsDBNull(0))
+            {
+                do
+                {
+                    favorites.Add((reader.GetInt32(0), JsonSerializer.Deserialize<JsonElement>(reader.GetString(1))));
+                } while (await reader.ReadAsync(timeout.Token));
+            }
+        }
+
+        JsonElement[] results;
+        try
+        {
+            results = await recommendations.FindForFavoritesAsync(favorites, timeout.Token);
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
+        {
+            Console.Error.WriteLine($"Рекомендации по избранному недоступны ({error.GetType().Name}).");
+            await ResponseWriter.SendAsync(context.Response, "Не удалось загрузить рекомендации по избранному.",
+                HttpStatusCode.ServiceUnavailable);
+            return;
+        }
+
+        var result = new { enabled, hasFavorites = favorites.Count > 0, results };
+        await ResponseWriter.SendAsync(context.Response, JsonSerializer.Serialize(result, JsonSerializerOptions.Web),
+            HttpStatusCode.OK, "application/json; charset=utf-8");
+    }
+
     public async Task SearchAsync(HttpListenerContext context)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));

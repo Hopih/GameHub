@@ -61,9 +61,17 @@ export function createDiscovery(favorites) {
     const spotlightRetry = document.getElementById("retry-spotlights");
 
     return {
-        setGames(games) {
+        startLoading() {
+            grid.replaceChildren();
+            grid.setAttribute("aria-busy", "true");
+            status.textContent = "Загружаем игры из каталога…";
+        },
+        setGames(games, personal = false) {
+            // На главной показываем первые четыре игры в порядке исходной подборки.
             renderGameCards(grid, games.slice(0, 4), favorites);
-            status.textContent = "Популярные игры из каталога. Твоя следующая любимая может быть среди них.";
+            status.textContent = personal
+                ? "Игры, похожие на твои избранные."
+                : "Популярные игры из каталога. Твоя следующая любимая может быть среди них.";
         },
         showError() {
             grid.replaceChildren();

@@ -1,5 +1,6 @@
-import { getGames, getFeaturedGames, getRecommendations } from "./api/games.js";
+import { getGames, getFeaturedGames, getRecommendations, getPersonalRecommendations } from "./api/games.js";
 import { createSession } from "./api/session.js";
+import { renderGameCards } from "./components/game-card.js";
 import { bindAccount } from "./features/account.js";
 import { createCatalog } from "./features/catalog.js";
 import { createDiscovery, createRecommendations } from "./features/discovery.js";
@@ -28,7 +29,10 @@ void session.restore().catch(error => notify(error.message));
 
 function initCatalog(isLibrary) {
     const discovery = isLibrary ? null : createDiscovery(favorites);
-    let previewLoaded = false;
+    let previewGames = null;
+    let previewFailed = false;
+    let personalGames = [];
+    let latestPersonalPreview = 0;
     let latestRequest = 0;
     const catalog = createCatalog({
         favorites,
@@ -46,12 +50,24 @@ function initCatalog(isLibrary) {
     }
 
     initSteamNews();
+    session.subscribe(profile => {
+        // При смене аккаунта ответы на запросы предыдущего пользователя больше не применяем.
+        latestPersonalPreview++;
+        const showedPersonalGames = personalGames.length > 0;
+        personalGames = [];
+        if (showedPersonalGames) renderPreview();
+        if (profile) void loadPersonalPreview();
+    });
+    favorites.subscribe(changed => {
+        if (changed) void loadPersonalPreview();
+    });
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) void loadPersonalPreview();
+    });
     const query = new URLSearchParams(location.search).get("q")?.trim();
     if (query) {
         catalog.setQuery(query);
-        void getGames().then(setPreview).catch(() => {
-            if (!previewLoaded) discovery.showError();
-        });
+        void getGames().then(setPreview).catch(showPreviewError);
     } else {
         void loadCatalog();
     }
@@ -59,9 +75,37 @@ function initCatalog(isLibrary) {
     void loadSpotlights();
 
     function setPreview(data) {
-        if (previewLoaded) return;
-        discovery.setGames(data.results);
-        previewLoaded = true;
+        if (previewGames) return;
+        previewGames = data.results;
+        renderPreview();
+    }
+
+    function renderPreview() {
+        // Популярные игры остаются запасной подборкой, пока персональная недоступна или пуста.
+        if (personalGames.length) discovery.setGames(personalGames, true);
+        else if (previewGames) discovery.setGames(previewGames);
+        else if (previewFailed) discovery.showError();
+        else discovery.startLoading();
+    }
+
+    function showPreviewError() {
+        previewFailed = true;
+        renderPreview();
+    }
+
+    async function loadPersonalPreview() {
+        if (!session.profile) return;
+        const request = ++latestPersonalPreview;
+        try {
+            const { results } = await getPersonalRecommendations(session);
+            if (request !== latestPersonalPreview) return;
+            personalGames = results;
+        } catch (error) {
+            if (request !== latestPersonalPreview) return;
+            console.error("Не удалось загрузить рекомендации по избранному:", error);
+            personalGames = [];
+        }
+        renderPreview();
     }
 
     async function loadCatalog(page = 1, sort = "popular", query = "") {
@@ -75,7 +119,7 @@ function initCatalog(isLibrary) {
         } catch (error) {
             console.error("Не удалось загрузить каталог:", error);
             if (request === latestRequest) catalog.showError();
-            if (includesPreview && !previewLoaded) discovery.showError();
+            if (includesPreview && !previewGames) showPreviewError();
         }
     }
 
@@ -99,6 +143,11 @@ function initRecommendations() {
     const descriptionFields = document.getElementById("recommendation-description-fields");
     const search = document.getElementById("search-recommendations");
     const reset = document.getElementById("reset-recommendations");
+    const descriptionResults = document.getElementById("recommended-results");
+    const personal = document.getElementById("personal-recommendations");
+    const personalStatus = document.getElementById("personal-recommendations-status");
+    const personalGrid = document.getElementById("personal-recommendation-games");
+    const personalRetry = document.getElementById("retry-personal-recommendations");
     const settings = document.getElementById("recommendation-settings");
     const openSettings = document.getElementById("open-recommendation-settings");
     const cancelSettings = document.getElementById("cancel-recommendation-settings");
@@ -115,6 +164,7 @@ function initRecommendations() {
     let activeDescription = "";
     let activeTags = [];
     let latestRequest = 0;
+    let latestPersonalRequest = 0;
     const chosenTags = new Map();
 
     openSettings.addEventListener("click", () => {
@@ -138,6 +188,11 @@ function initRecommendations() {
         event.preventDefault();
         if (saveSettings.disabled) return;
         const next = { description: byDescription.checked, personal: byPersonal.checked };
+        if (next.personal && !session.profile) {
+            settings.close();
+            openLogin("Войди, чтобы получить рекомендации по избранным играм.");
+            return;
+        }
         if (next.description === sortOptions.description && next.personal === sortOptions.personal) {
             settings.close();
             return;
@@ -195,10 +250,11 @@ function initRecommendations() {
 
     function applyOptions(next) {
         const descriptionChanged = sortOptions.description !== next.description;
+        const personalChanged = sortOptions.personal !== next.personal;
         sortOptions = next;
-        if (!descriptionChanged) return;
         descriptionFields.hidden = description.disabled = search.hidden = !sortOptions.description;
-        void loadRecommendations();
+        if (descriptionChanged || personalChanged) void loadRecommendations();
+        if (personalChanged) void loadPersonalRecommendations();
     }
 
     function updateAll() {
@@ -286,6 +342,13 @@ function initRecommendations() {
         void loadRecommendations();
     });
     document.getElementById("retry-recommendations").addEventListener("click", loadRecommendations);
+    personalRetry.addEventListener("click", loadPersonalRecommendations);
+    favorites.subscribe(changed => {
+        if (changed && sortOptions.personal) void loadPersonalRecommendations();
+    });
+    window.addEventListener("pageshow", event => {
+        if (event.persisted && sortOptions.personal) void loadPersonalRecommendations();
+    });
     void loadRecommendations();
 
     async function loadRecommendations() {
@@ -295,6 +358,9 @@ function initRecommendations() {
         const request = ++latestRequest;
         reset.hidden = !searching;
         showTagChoices();
+        // При включённом избранном этот блок нужен только для результатов поиска по описанию или тегам.
+        descriptionResults.hidden = sortOptions.personal && !searching;
+        if (descriptionResults.hidden) return;
         recommendations.startLoading(searching);
         try {
             const data = searching ? await getRecommendations(query, tags) : await getGames();
@@ -308,6 +374,32 @@ function initRecommendations() {
             if (request !== latestRequest) return;
             console.error("Не удалось загрузить рекомендации:", error);
             recommendations.showError(searching);
+        }
+    }
+
+    async function loadPersonalRecommendations() {
+        // Учитываем только последний запрос после изменения настроек или состава избранного.
+        const request = ++latestPersonalRequest;
+        personal.hidden = !sortOptions.personal;
+        personalGrid.replaceChildren();
+        personalRetry.hidden = true;
+        if (personal.hidden) return;
+
+        personalGrid.setAttribute("aria-busy", "true");
+        personalStatus.textContent = "Подбираем игры по избранному…";
+        try {
+            const { enabled, hasFavorites, results } = await getPersonalRecommendations(session);
+            if (request !== latestPersonalRequest) return;
+            renderGameCards(personalGrid, results, favorites);
+            if (!enabled) personalStatus.textContent = "Включи подбор по избранному в настройках рекомендаций.";
+            else if (!hasFavorites) personalStatus.textContent = "Добавь игры в избранное, чтобы получить рекомендации.";
+            else personalStatus.textContent = results.length ? "" : "Пока не нашли похожих игр в каталоге.";
+        } catch (error) {
+            if (request !== latestPersonalRequest) return;
+            console.error("Не удалось загрузить рекомендации по избранному:", error);
+            personalGrid.setAttribute("aria-busy", "false");
+            personalStatus.textContent = "Не удалось загрузить рекомендации по избранному.";
+            personalRetry.hidden = false;
         }
     }
 }

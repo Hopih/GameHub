@@ -67,9 +67,17 @@
                                 aria-haspopup="dialog" aria-controls="recommendation-settings">Настройка рекомендаций</button>
                     </div>
                 </form>
-                <p id="recommended-status" class="section-note" role="status">Загружаем игры из каталога…</p>
-                <div id="recommended-games" class="game-grid" aria-busy="true"></div>
-                <button id="retry-recommendations" class="button button-secondary" type="button" hidden>Попробовать снова</button>
+                <section id="personal-recommendations" aria-labelledby="personal-recommendations-title" hidden>
+                    <h2 id="personal-recommendations-title">Похожие на твои избранные игры</h2>
+                    <p id="personal-recommendations-status" class="section-note" role="status"></p>
+                    <div id="personal-recommendation-games" class="game-grid"></div>
+                    <button id="retry-personal-recommendations" class="button button-secondary" type="button" hidden>Попробовать снова</button>
+                </section>
+                <div id="recommended-results">
+                    <p id="recommended-status" class="section-note" role="status">Загружаем игры из каталога…</p>
+                    <div id="recommended-games" class="game-grid" aria-busy="true"></div>
+                    <button id="retry-recommendations" class="button button-secondary" type="button" hidden>Попробовать снова</button>
+                </div>
             </section>
         </div>
     </main>
@@ -79,7 +87,7 @@
         <form id="recommendation-settings-form">
             <h2 id="recommendation-settings-title">Настройка рекомендаций</h2>
             <fieldset>
-                <legend>Критерии сортировки</legend>
+                <legend>Как подбирать игры</legend>
                 <label><input id="recommendation-sort-description" type="checkbox" checked> По описанию</label>
                 <label><input id="recommendation-sort-personal" type="checkbox"> По избранным играм из профиля</label>
                 <label><input id="recommendation-sort-all" type="checkbox"> Все</label>
