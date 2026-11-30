@@ -16,15 +16,15 @@ public sealed class SettingsController(Database database)
     {
         await using var connection = await database.OpenConnectionAsync();
         await using var command = new NpgsqlCommand("""
-            SELECT by_description, by_personal
+            SELECT by_personal AND NOT by_description
             FROM public.user_recommendation_settings
             WHERE user_id = @userId;
             """, connection);
         command.Parameters.AddWithValue("userId", userId);
 
         await using var reader = await command.ExecuteReaderAsync();
-        var settings = await reader.ReadAsync()
-            ? new RecommendationSettings(reader.GetBoolean(0), reader.GetBoolean(1))
+        var settings = await reader.ReadAsync() && reader.GetBoolean(0)
+            ? new RecommendationSettings(Description: false, Personal: true)
             : DefaultSettings;
 
         await ResponseWriter.SendAsync(
@@ -54,10 +54,10 @@ public sealed class SettingsController(Database database)
             // Некорректное тело обрабатывается как 400.
         }
 
-        if (settings is null)
+        if (settings is null || settings.Description == settings.Personal)
         {
             await ResponseWriter.SendAsync(
-                context.Response, "Укажите логические значения description и personal.", HttpStatusCode.BadRequest);
+                context.Response, "Выберите один режим рекомендаций: description или personal.", HttpStatusCode.BadRequest);
             return;
         }
 

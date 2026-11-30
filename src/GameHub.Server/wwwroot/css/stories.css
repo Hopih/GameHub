@@ -193,7 +193,11 @@
     color: var(--lime);
 }
 
-.steam-news-posts time {
+.steam-news-game-name {
+    display: block;
+}
+
+.steam-news-game-name, .steam-news-posts time {
     color: var(--muted);
     font-size: 12px;
 }

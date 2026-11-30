@@ -136,6 +136,7 @@ router.Register("GET", "/health/db", healthController.CheckDatabaseAsync);
 router.Register("GET", "/", homeController.IndexAsync);
 router.Register("GET", "/library", homeController.LibraryAsync);
 router.Register("GET", "/recommendations", homeController.RecommendationsAsync);
+router.Register("GET", "/news", homeController.NewsAsync);
 router.Register("GET","/games", gamesController.GetAllAsync);
 router.Register("GET", "/games/featured", gamesController.GetFeaturedAsync);
 router.Register("POST", "/games/recommendations", recommendationsController.SearchAsync);
@@ -153,7 +154,7 @@ router.RegisterProtected("DELETE", "/favorites", tokenService, favoritesControll
 router.RegisterProtected("DELETE","/favorites/clear", tokenService, favoritesController.ClearAsync);
 router.RegisterProtected("GET", "/settings", tokenService, settingsController.GetAsync);
 router.RegisterProtected("PUT", "/settings", tokenService, settingsController.SaveAsync);
-router.RegisterProtected("GET","/steam/news/favorites" , tokenService , steamNewsController.SearchRecommendedAsync);
+router.RegisterProtected("GET", "/steam/news/favorites", tokenService, steamNewsController.FavoritesAsync);
 
 var staticFiles = new StaticFileHandler(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
 var server = new HttpServer(router, staticFiles);

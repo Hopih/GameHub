@@ -10,6 +10,8 @@ public class HomeController
 
     public Task RecommendationsAsync(HttpListenerContext context) => SendPageAsync(context, "recommendations.html");
 
+    public Task NewsAsync(HttpListenerContext context) => SendPageAsync(context, "news.html");
+
     private static async Task SendPageAsync(HttpListenerContext context, string fileName)
     {
         string viewPath = Path.Combine(AppContext.BaseDirectory, "wwwroot", fileName);

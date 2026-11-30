@@ -28,7 +28,7 @@
                 <a href="/#catalog" data-nav="catalog">Каталог</a>
                 <a href="/recommendations" data-nav="recommendations">Для тебя</a>
                 <a href="/library" data-nav="library">Избранное<span id="saved-count" class="saved-count" hidden>0</span></a>
-                <a href="/#news" data-nav="news">Новости</a>
+                <a href="/news" data-nav="news">Новости</a>
             </nav>
             <form id="search-form" class="search-form" role="search">
                 <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
@@ -86,20 +86,6 @@
                 </div>
                 <p id="spotlight-status" class="section-note" role="status">Загружаем обложки из RAWG…</p>
                 <button id="retry-spotlights" class="text-link spotlight-retry" type="button" hidden>Загрузить подборку ещё раз</button>
-            </section>
-
-            <section id="news" class="section" aria-labelledby="news-title">
-                <div class="section-heading"><h2 id="news-title">Новости из Steam</h2></div>
-                <form id="steam-news-search">
-                    <label for="steam-news-query">Название игры</label>
-                    <div class="steam-news-form">
-                        <input id="steam-news-query" name="q" type="search" placeholder="Например, Hades" maxlength="100" required>
-                        <button class="button button-secondary" type="submit">Найти игру</button>
-                    </div>
-                </form>
-                <div id="steam-news-games" class="steam-news-games" role="group" aria-label="Игры в Steam" hidden></div>
-                <p id="steam-news-status" class="section-note" role="status"></p>
-                <ul id="steam-news-posts" class="steam-news-posts" aria-label="Последние публикации" hidden></ul>
             </section>
 
             <section id="catalog" class="section catalog" aria-labelledby="catalog-title">

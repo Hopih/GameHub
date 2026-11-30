@@ -10,31 +10,25 @@ export function createRecommendations(favorites) {
 
     function renderRecommendations() {
         if (!selection) return;
-        const { results, tags, unresolvedTags } = selection;
-        const games = tags ? results : results.filter(game => !favorites.has(game.id)).slice(0, 12);
-
-        renderGameCards(grid, games, favorites);
-        if (tags) {
-            if (unresolvedTags?.length) {
-                status.textContent = "Уточни теги, чтобы продолжить поиск.";
-            } else if (games.length) {
-                status.textContent = tags.length ? `Подходящие теги — ${tags.join(", ")}.` : "Игры по твоему описанию.";
-            } else {
-                status.textContent = "Не нашли подходящих игр. Попробуй изменить запрос.";
-            }
-        } else {
-            status.textContent = games.length
-                ? "Популярные игры из каталога."
-                : "Новых игр в этой подборке пока нет. Загляни в каталог.";
-        }
+        const { results, tags } = selection;
+        renderGameCards(grid, results, favorites);
+        status.textContent = results.length
+            ? tags.length ? `Подходящие теги — ${tags.join(", ")}.` : "Игры по твоему описанию."
+            : "Не нашли подходящих игр. Попробуй изменить запрос.";
     }
 
     favorites.subscribe(renderRecommendations);
 
     return {
-        startLoading(searching) {
+        clear() {
             selection = null;
-            status.textContent = searching ? "Подбираем игры…" : "Загружаем игры из каталога…";
+            grid.replaceChildren();
+            grid.setAttribute("aria-busy", "false");
+            retry.hidden = true;
+        },
+        startLoading() {
+            selection = null;
+            status.textContent = "Подбираем игры…";
             grid.replaceChildren();
             grid.setAttribute("aria-busy", "true");
             retry.hidden = true;
@@ -43,12 +37,10 @@ export function createRecommendations(favorites) {
             selection = data;
             renderRecommendations();
         },
-        showError(searching) {
+        showError() {
             selection = null;
             grid.setAttribute("aria-busy", "false");
-            status.textContent = searching
-                ? "Поиск игр временно недоступен. Попробуй ещё раз."
-                : "Не удалось загрузить рекомендации.";
+            status.textContent = "Поиск игр временно недоступен. Попробуй ещё раз.";
             retry.hidden = false;
         }
     };

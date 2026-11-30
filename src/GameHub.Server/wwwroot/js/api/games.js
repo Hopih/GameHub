@@ -38,11 +38,11 @@ export async function getFeaturedGames() {
     return data.results;
 }
 
-export async function getRecommendations(description, tags = []) {
+export async function getRecommendations(description) {
     const data = await getGameList("/games/recommendations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ description, tags })
+        body: JSON.stringify({ description })
     });
     if (!Array.isArray(data.tags) || !data.tags.every(tag => typeof tag === "string")) {
         throw new Error("Unexpected recommendation tags");

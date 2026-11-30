@@ -166,16 +166,11 @@ main[data-current-page="library"] #catalog-title {
     gap: 12px;
 }
 
-#personal-recommendations:not([hidden]) + #recommended-results {
-    margin-top: 32px;
-}
-
 .recommendation-form label {
     font-weight: 650;
 }
 
-.recommendation-form textarea,
-.recommendation-form input[type="text"] {
+.recommendation-form textarea {
     width: 100%;
     padding: 12px 14px;
     background: #24282a;
@@ -189,24 +184,13 @@ main[data-current-page="library"] #catalog-title {
     resize: vertical;
 }
 
-.recommendation-form textarea::placeholder,
-.recommendation-form input[type="text"]::placeholder {
+.recommendation-form textarea::placeholder {
     color: #a7adab;
 }
 
-.recommendation-form textarea:focus-visible,
-.recommendation-form input[type="text"]:focus-visible {
+.recommendation-form textarea:focus-visible {
     outline: 2px solid var(--lime);
     outline-offset: 2px;
-}
-
-.recommendation-tag-choices {
-    display: grid;
-    gap: 12px;
-}
-
-.recommendation-tag-choices p {
-    margin: 0 0 6px;
 }
 
 .recommendation-actions {

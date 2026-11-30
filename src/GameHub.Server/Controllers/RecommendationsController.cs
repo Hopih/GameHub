@@ -20,7 +20,7 @@ public sealed class RecommendationsController(SemanticRecommendations recommenda
                 SELECT f.rawg_game_id, f.game
                 FROM public.user_recommendation_settings s
                 LEFT JOIN public.user_favorites f USING (user_id)
-                WHERE s.user_id = @userId AND s.by_personal
+                WHERE s.user_id = @userId AND s.by_personal AND NOT s.by_description
                 ORDER BY f.added_at DESC, f.rawg_game_id;
                 """, connection);
             command.Parameters.AddWithValue("userId", userId);

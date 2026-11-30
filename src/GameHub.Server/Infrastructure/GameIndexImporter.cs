@@ -154,7 +154,7 @@ internal sealed class GameIndexImporter(RawgClient rawg, EmbeddingClient embeddi
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var endDate = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var released = $"1950-01-01,{endDate}";
+        var released = $"1950-01-01,{endDate}"; // ??
         var recent = $"{today.AddYears(-4).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)},{endDate}";
         var sources = new List<CatalogSource> { new(Math.Clamp(target / PageSize, 8, 250), null, released) };
         var byPeriod = Math.Max(3, target / 53);

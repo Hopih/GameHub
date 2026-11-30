@@ -22,6 +22,9 @@ const page = document.getElementById("main-content").dataset.currentPage;
 if (page === "recommendations") {
     initNavigation();
     initRecommendations();
+} else if (page === "news") {
+    initNavigation();
+    initSteamNews(session);
 } else {
     initCatalog(page === "library");
 }
@@ -49,7 +52,6 @@ function initCatalog(isLibrary) {
         return;
     }
 
-    initSteamNews();
     session.subscribe(profile => {
         // При смене аккаунта ответы на запросы предыдущего пользователя больше не применяем.
         latestPersonalPreview++;
@@ -138,8 +140,6 @@ function initRecommendations() {
     const recommendations = createRecommendations(favorites);
     const form = document.getElementById("recommendation-form");
     const description = document.getElementById("recommendation-description");
-    const tagInput = document.getElementById("recommendation-tags");
-    const tagChoices = document.getElementById("recommendation-tag-choices");
     const descriptionFields = document.getElementById("recommendation-description-fields");
     const search = document.getElementById("search-recommendations");
     const reset = document.getElementById("reset-recommendations");
@@ -155,22 +155,16 @@ function initRecommendations() {
     const criteria = settingsForm.querySelector("fieldset");
     const saveSettings = settingsForm.querySelector("[type=submit]");
     const settingsError = document.getElementById("recommendation-settings-error");
-    const byDescription = document.getElementById("recommendation-sort-description");
-    const byPersonal = document.getElementById("recommendation-sort-personal");
-    const all = document.getElementById("recommendation-sort-all");
-    const defaultSettings = { description: byDescription.defaultChecked, personal: byPersonal.defaultChecked };
-    let sortOptions = defaultSettings;
+    const modes = settingsForm.elements.namedItem("recommendation-mode");
+    const defaultMode = modes.value;
+    let mode = defaultMode;
     let accountVersion = 0;
     let activeDescription = "";
-    let activeTags = [];
     let latestRequest = 0;
     let latestPersonalRequest = 0;
-    const chosenTags = new Map();
 
     openSettings.addEventListener("click", () => {
-        byDescription.checked = sortOptions.description;
-        byPersonal.checked = sortOptions.personal;
-        updateAll();
+        modes.value = mode;
         settingsError.hidden = true;
         settings.showModal();
     });
@@ -178,22 +172,16 @@ function initRecommendations() {
     settings.addEventListener("cancel", event => {
         if (saveSettings.disabled) event.preventDefault();
     });
-    byDescription.addEventListener("change", updateAll);
-    byPersonal.addEventListener("change", updateAll);
-    all.addEventListener("change", () => {
-        byDescription.checked = byPersonal.checked = all.checked;
-        updateAll();
-    });
     settingsForm.addEventListener("submit", async event => {
         event.preventDefault();
         if (saveSettings.disabled) return;
-        const next = { description: byDescription.checked, personal: byPersonal.checked };
-        if (next.personal && !session.profile) {
+        const next = modes.value;
+        if (next === "personal" && !session.profile) {
             settings.close();
             openLogin("Войди, чтобы получить рекомендации по избранным играм.");
             return;
         }
-        if (next.description === sortOptions.description && next.personal === sortOptions.personal) {
+        if (next === mode) {
             settings.close();
             return;
         }
@@ -206,12 +194,12 @@ function initRecommendations() {
                 await session.request("/settings", {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(next)
+                    body: JSON.stringify({ description: next === "description", personal: next === "personal" })
                 });
             }
             if (version !== accountVersion) return;
             settings.close();
-            applyOptions(next);
+            applyMode(next);
         } catch {
             if (version !== accountVersion) return;
             settingsError.textContent = "Не удалось сохранить настройки. Попробуй ещё раз.";
@@ -226,7 +214,7 @@ function initRecommendations() {
         settings.close();
         setSaving(false);
         openSettings.disabled = Boolean(profile);
-        applyOptions(defaultSettings);
+        applyMode(defaultMode);
         if (!profile) return;
 
         try {
@@ -236,7 +224,7 @@ function initRecommendations() {
             if (typeof saved?.description !== "boolean" || typeof saved?.personal !== "boolean") {
                 throw new Error("Неверный формат настроек.");
             }
-            applyOptions(saved);
+            applyMode(saved.personal && !saved.description ? "personal" : defaultMode);
         } catch {
             if (version === accountVersion) notify("Не удалось загрузить настройки рекомендаций.");
         } finally {
@@ -248,139 +236,65 @@ function initRecommendations() {
         criteria.disabled = saveSettings.disabled = cancelSettings.disabled = saving;
     }
 
-    function applyOptions(next) {
-        const descriptionChanged = sortOptions.description !== next.description;
-        const personalChanged = sortOptions.personal !== next.personal;
-        sortOptions = next;
-        descriptionFields.hidden = description.disabled = search.hidden = !sortOptions.description;
-        if (descriptionChanged || personalChanged) void loadRecommendations();
-        if (personalChanged) void loadPersonalRecommendations();
+    function applyMode(next) {
+        if (next === mode) return;
+        mode = next;
+        descriptionFields.hidden = description.disabled = search.hidden = mode !== "description";
+        void loadRecommendations();
+        void loadPersonalRecommendations();
     }
 
-    function updateAll() {
-        all.checked = byDescription.checked && byPersonal.checked;
-        all.indeterminate = byDescription.checked !== byPersonal.checked;
-    }
-
-    function enteredTags() {
-        return tagInput.value.split(",").map(tag => tag.trim()).filter(Boolean);
-    }
-
-    function clearValidity() {
-        description.setCustomValidity("");
-        tagInput.setCustomValidity("");
-    }
-
-    function showTagChoices(unresolvedTags = []) {
-        tagChoices.replaceChildren();
-        tagChoices.hidden = unresolvedTags.length === 0;
-        for (const { input, suggestions } of unresolvedTags) {
-            const group = document.createElement("div");
-            const label = document.createElement("p");
-            label.textContent = suggestions.length
-                ? `Выбери тег для «${input}»`
-                : `Для «${input}» не нашли близких тегов. Попробуй другой вариант.`;
-            const actions = document.createElement("div");
-            actions.className = "recommendation-actions";
-            for (const option of suggestions) {
-                const button = document.createElement("button");
-                button.type = "button";
-                button.className = "button button-secondary";
-                button.textContent = option.isGenre ? `${option.name} (жанр)` : option.name;
-                button.addEventListener("click", () => {
-                    const tags = enteredTags();
-                    const index = tags.indexOf(input);
-                    if (index === -1) return;
-                    const name = option.name.includes(",") ? option.id : button.textContent;
-                    chosenTags.set(name, option.id);
-                    tags[index] = name;
-                    tagInput.value = tags.join(", ");
-                    clearValidity();
-                    tagInput.focus();
-                    form.requestSubmit();
-                });
-                actions.append(button);
-            }
-            group.append(label, actions);
-            tagChoices.append(group);
-        }
-    }
-
-    description.addEventListener("input", clearValidity);
-    tagInput.addEventListener("input", () => {
-        clearValidity();
-        showTagChoices();
-        const terms = enteredTags();
-        for (const name of chosenTags.keys()) {
-            if (!terms.includes(name)) chosenTags.delete(name);
-        }
-    });
+    description.addEventListener("input", () => description.setCustomValidity(""));
 
     form.addEventListener("submit", event => {
         event.preventDefault();
-        if (!sortOptions.description) return;
+        if (mode !== "description") return;
         description.value = description.value.trim();
-        const terms = enteredTags();
-        if (!description.value && terms.length === 0) {
-            description.setCustomValidity("Введи описание или хотя бы один тег.");
-        }
-        if (terms.length > 6 || terms.some(tag => tag.length > 100)) {
-            tagInput.setCustomValidity("Введи до 6 тегов по 100 символов.");
-        }
+        description.setCustomValidity(description.value ? "" : "Введи описание игры.");
         if (!form.reportValidity()) return;
         activeDescription = description.value;
-        activeTags = terms.map(tag => chosenTags.get(tag) ?? tag);
         void loadRecommendations();
     });
     reset.addEventListener("click", () => {
         form.reset();
-        clearValidity();
-        chosenTags.clear();
+        description.setCustomValidity("");
         activeDescription = "";
-        activeTags = [];
         description.focus();
         void loadRecommendations();
     });
     document.getElementById("retry-recommendations").addEventListener("click", loadRecommendations);
     personalRetry.addEventListener("click", loadPersonalRecommendations);
     favorites.subscribe(changed => {
-        if (changed && sortOptions.personal) void loadPersonalRecommendations();
+        if (changed && mode === "personal") void loadPersonalRecommendations();
     });
     window.addEventListener("pageshow", event => {
-        if (event.persisted && sortOptions.personal) void loadPersonalRecommendations();
+        if (event.persisted && mode === "personal") void loadPersonalRecommendations();
     });
-    void loadRecommendations();
 
     async function loadRecommendations() {
-        const query = sortOptions.description ? activeDescription : "";
-        const tags = sortOptions.description ? activeTags : [];
-        const searching = Boolean(query || tags.length);
         const request = ++latestRequest;
-        reset.hidden = !searching;
-        showTagChoices();
-        // При включённом избранном этот блок нужен только для результатов поиска по описанию или тегам.
-        descriptionResults.hidden = sortOptions.personal && !searching;
-        if (descriptionResults.hidden) return;
-        recommendations.startLoading(searching);
+        const searching = mode === "description" && Boolean(activeDescription);
+        reset.hidden = descriptionResults.hidden = !searching;
+        if (!searching) {
+            recommendations.clear();
+            return;
+        }
+        recommendations.startLoading();
         try {
-            const data = searching ? await getRecommendations(query, tags) : await getGames();
+            const data = await getRecommendations(activeDescription);
             if (request !== latestRequest) return;
-            const draft = enteredTags().map(tag => chosenTags.get(tag) ?? tag);
-            if (draft.length === tags.length && draft.every((tag, index) => tag === tags[index])) {
-                showTagChoices(data.unresolvedTags);
-            }
             recommendations.setResults(data);
         } catch (error) {
             if (request !== latestRequest) return;
             console.error("Не удалось загрузить рекомендации:", error);
-            recommendations.showError(searching);
+            recommendations.showError();
         }
     }
 
     async function loadPersonalRecommendations() {
         // Учитываем только последний запрос после изменения настроек или состава избранного.
         const request = ++latestPersonalRequest;
-        personal.hidden = !sortOptions.personal;
+        personal.hidden = mode !== "personal";
         personalGrid.replaceChildren();
         personalRetry.hidden = true;
         if (personal.hidden) return;

@@ -28,7 +28,7 @@
                 <a href="/#catalog" data-nav="catalog">Каталог</a>
                 <a href="/recommendations" data-nav="recommendations" class="is-active" aria-current="page">Для тебя</a>
                 <a href="/library" data-nav="library">Избранное<span id="saved-count" class="saved-count" hidden>0</span></a>
-                <a href="/#news" data-nav="news">Новости</a>
+                <a href="/news" data-nav="news">Новости</a>
             </nav>
             <form id="search-form" class="search-form" role="search" action="/#catalog" method="get">
                 <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
@@ -52,13 +52,8 @@
                 <form id="recommendation-form" class="recommendation-form">
                     <div id="recommendation-description-fields" class="recommendation-description-fields">
                         <label for="recommendation-description">Какую игру ищешь?</label>
-                        <textarea id="recommendation-description" rows="3" maxlength="1000"
+                        <textarea id="recommendation-description" rows="3" maxlength="1000" required
                                   placeholder="Например, хочу строить заводы и прокладывать конвейеры"></textarea>
-                        <label for="recommendation-tags">Теги</label>
-                        <input id="recommendation-tags" type="text" maxlength="610"
-                               placeholder="Например, кооператив, автоматизация" aria-describedby="recommendation-tags-help">
-                        <p id="recommendation-tags-help" class="section-note">До 6 тегов через запятую. Можно искать только по тегам.</p>
-                        <div id="recommendation-tag-choices" class="recommendation-tag-choices" aria-live="polite" hidden></div>
                     </div>
                     <div class="recommendation-actions">
                         <button id="search-recommendations" class="button button-primary" type="submit">Подобрать игры</button>
@@ -73,9 +68,9 @@
                     <div id="personal-recommendation-games" class="game-grid"></div>
                     <button id="retry-personal-recommendations" class="button button-secondary" type="button" hidden>Попробовать снова</button>
                 </section>
-                <div id="recommended-results">
-                    <p id="recommended-status" class="section-note" role="status">Загружаем игры из каталога…</p>
-                    <div id="recommended-games" class="game-grid" aria-busy="true"></div>
+                <div id="recommended-results" hidden>
+                    <p id="recommended-status" class="section-note" role="status"></p>
+                    <div id="recommended-games" class="game-grid"></div>
                     <button id="retry-recommendations" class="button button-secondary" type="button" hidden>Попробовать снова</button>
                 </div>
             </section>
@@ -88,9 +83,8 @@
             <h2 id="recommendation-settings-title">Настройка рекомендаций</h2>
             <fieldset>
                 <legend>Как подбирать игры</legend>
-                <label><input id="recommendation-sort-description" type="checkbox" checked> По описанию</label>
-                <label><input id="recommendation-sort-personal" type="checkbox"> По избранным играм из профиля</label>
-                <label><input id="recommendation-sort-all" type="checkbox"> Все</label>
+                <label><input type="radio" name="recommendation-mode" value="description" checked> По описанию</label>
+                <label><input type="radio" name="recommendation-mode" value="personal"> По избранным играм из профиля</label>
             </fieldset>
             <p id="recommendation-settings-error" class="recommendation-settings-error" role="alert" hidden></p>
             <div class="recommendation-actions">
