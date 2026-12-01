@@ -25,14 +25,20 @@ public sealed class RecommendationCache : IDisposable
         if (seconds == 0)
             return new RecommendationCache(null, TimeSpan.Zero, scope);
 
-        var options = ConfigurationOptions.Parse(
-            Environment.GetEnvironmentVariable("GAMEHUB_REDIS_CONNECTION") ?? "127.0.0.1:6379");
+        var redisConnection = Environment.GetEnvironmentVariable("GAMEHUB_REDIS_CONNECTION");
+        var options = ConfigurationOptions.Parse(redisConnection ?? "127.0.0.1:6379");
         options.AbortOnConnectFail = false;
         options.ConnectRetry = 0;
         options.ConnectTimeout = 1000;
         options.AsyncTimeout = 500;
         options.BacklogPolicy = BacklogPolicy.FailFast;
         var connection = await ConnectionMultiplexer.ConnectAsync(options);
+        if (redisConnection is null && !connection.IsConnected && await LocalRedis.StartAsync())
+        {
+            connection.Dispose();
+            connection = await ConnectionMultiplexer.ConnectAsync(options);
+        }
+
         return new RecommendationCache(connection, TimeSpan.FromSeconds(seconds), scope);
     }
 
