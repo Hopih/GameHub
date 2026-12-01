@@ -1,3 +1,4 @@
+using GameHub.Orm;
 using GameHub.Server;
 using GameHub.Server.Controllers;
 using GameHub.Server.Infrastructure;
@@ -120,7 +121,7 @@ if (string.IsNullOrWhiteSpace(jwtOptions.Issuer) || string.IsNullOrWhiteSpace(jw
     jwtOptions.AccessTokenMinutes <= 0 || jwtOptions.RefreshTokenDays <= 0)
     throw new InvalidOperationException("Проверьте издателя, получателя и сроки действия в разделе Jwt.");
 
-await using var database = new Database(connectionString);
+await using var database = new PgDb(connectionString);
 var healthController = new HealthController(database);
 var tokenService = new TokenService(Options.Create(jwtOptions));
 var sessions = new RefreshSessions(database, tokenService);

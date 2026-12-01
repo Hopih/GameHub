@@ -1,9 +1,9 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Mail;
 using System.Security.Claims;
 using System.Text.Json;
 using GameHub.Server.Auth;
-using GameHub.Server.Infrastructure;
+using GameHub.Orm;
 using GameHub.Server.Models;
 using Npgsql;
 
@@ -13,12 +13,12 @@ public class AuthorizeController
 {
     private const string RefreshCookie = "gamehub_refresh";
     private const int MaxRequestBytes = 16 * 1024;
-    private readonly Database _database;
+    private readonly PgDb _database;
     private readonly PasswordHasher _passwordHasher = new();
     private readonly TokenService _tokenService;
     private readonly RefreshSessions _sessions;
     
-    public AuthorizeController(Database database, TokenService tokenService, RefreshSessions sessions)
+    public AuthorizeController(PgDb database, TokenService tokenService, RefreshSessions sessions)
     {
         _database = database;
         _tokenService = tokenService;
@@ -45,31 +45,22 @@ public class AuthorizeController
         }
 
         var passwordHash = _passwordHasher.Hash(password);
-        await using var connection = await _database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
-            INSERT INTO public.users (nickname, email, password_hash)
-            VALUES (@nickname, @email, @passwordHash)
-            RETURNING id, role, created_at;
-            """, connection);
-        command.Parameters.AddWithValue("nickname", nickname);
-        command.Parameters.AddWithValue("email", email);
-        command.Parameters.AddWithValue("passwordHash", passwordHash);
-
         User user;
         try
         {
-            await using var reader = await command.ExecuteReaderAsync();
-            if (!await reader.ReadAsync())
-                throw new InvalidOperationException("Не удалось получить созданного пользователя.");
-
-            user = new User
-            {
-                Id = reader.GetGuid(0),
-                Nickname = nickname,
-                Email = email,
-                Role = reader.GetString(1),
-                CreatedAt = reader.GetFieldValue<DateTimeOffset>(2)
-            };
+            user = await _database.Table<User, Guid>().QueryFirstOrDefaultAsync(
+                """
+                INSERT INTO public.users (nickname, email, password_hash)
+                VALUES ($1, $2, $3)
+                RETURNING id, nickname, email, password_hash, role, created_at;
+                """,
+                parameters:
+                [
+                    new NpgsqlParameter<string> { TypedValue = nickname },
+                    new NpgsqlParameter<string> { TypedValue = email },
+                    new NpgsqlParameter<string> { TypedValue = passwordHash }
+                ])
+                ?? throw new InvalidOperationException("Не удалось получить созданного пользователя.");
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
         {
@@ -199,30 +190,14 @@ public class AuthorizeController
         return false;
     }
 
-    private async Task<User?> FindUserByEmailAsync(string email)
-    {
-        await using var connection = await _database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
+    private Task<User?> FindUserByEmailAsync(string email) =>
+        _database.Table<User, Guid>().QueryFirstOrDefaultAsync(
+            """
             SELECT id, nickname, email, password_hash, role, created_at
             FROM public.users
-            WHERE lower(email) = lower(@email);
-            """, connection);
-        command.Parameters.AddWithValue("email", email);
-
-        await using var reader = await command.ExecuteReaderAsync();
-        if (!await reader.ReadAsync())
-            return null;
-
-        return new User
-        {
-            Id = reader.GetGuid(0),
-            Nickname = reader.GetString(1),
-            Email = reader.GetString(2),
-            PasswordHash = reader.GetString(3),
-            Role = reader.GetString(4),
-            CreatedAt = reader.GetFieldValue<DateTimeOffset>(5)
-        };
-    }
+            WHERE lower(email) = lower($1);
+            """,
+            parameters: new NpgsqlParameter<string> { TypedValue = email });
 
     private static async Task<T?> ReadRequestAsync<T>(HttpListenerContext context) where T : class
     {

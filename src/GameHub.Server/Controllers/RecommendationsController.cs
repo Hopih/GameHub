@@ -1,46 +1,39 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
+using GameHub.Orm;
 using GameHub.Server.Infrastructure;
 using GameHub.Server.Redis;
 using Npgsql;
 
 namespace GameHub.Server.Controllers;
 
-public sealed class RecommendationsController(SemanticRecommendations recommendations, Database database, RecommendationCache cache)
+public sealed class RecommendationsController(SemanticRecommendations recommendations, PgDb database, RecommendationCache cache)
 {
     public async Task PersonalAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
-        var favorites = new List<(int Id, JsonElement Game)>();
-        bool enabled;
-        await using (var connection = await database.OpenConnectionAsync(timeout.Token))
-        {
-            // При включённой настройке LEFT JOIN вернёт строку даже с пустым избранным.
-            await using var command = new NpgsqlCommand("""
-                SELECT f.rawg_game_id, f.game
-                FROM public.user_recommendation_settings s
-                LEFT JOIN public.user_favorites f USING (user_id)
-                WHERE s.user_id = @userId AND s.by_personal AND NOT s.by_description
-                ORDER BY f.added_at DESC, f.rawg_game_id;
-                """, connection);
-            command.Parameters.AddWithValue("userId", userId);
-
-            await using var reader = await command.ExecuteReaderAsync(timeout.Token);
-            enabled = await reader.ReadAsync(timeout.Token);
-            if (enabled && !reader.IsDBNull(0))
-            {
-                do
-                {
-                    favorites.Add((reader.GetInt32(0), JsonSerializer.Deserialize<JsonElement>(reader.GetString(1))));
-                } while (await reader.ReadAsync(timeout.Token));
-            }
-        }
+        // При включённой настройке LEFT JOIN вернёт строку даже с пустым избранным.
+        var rows = await database.QueryAsync<(int Id, JsonElement Game)?>(
+            """
+            SELECT f.rawg_game_id, f.game
+            FROM public.user_recommendation_settings s
+            LEFT JOIN public.user_favorites f USING (user_id)
+            WHERE s.user_id = $1 AND s.by_personal AND NOT s.by_description
+            ORDER BY f.added_at DESC, f.rawg_game_id;
+            """,
+            static reader => reader.IsDBNull(0)
+                ? null
+                : (reader.GetInt32(0), JsonSerializer.Deserialize<JsonElement>(reader.GetString(1))),
+            timeout.Token,
+            new NpgsqlParameter<Guid> { TypedValue = userId });
+        var enabled = rows.Count != 0;
+        var favorites = rows.Where(row => row.HasValue).Select(row => row.GetValueOrDefault()).ToArray();
 
         JsonElement[] results;
         try
         {
-            results = favorites.Count == 0 ? [] : await cache.GetOrCreateAsync("personal",
+            results = favorites.Length == 0 ? [] : await cache.GetOrCreateAsync("personal",
                 new { userId, games = favorites.Select(f => new { f.Id, f.Game }) },
                 () => recommendations.FindForFavoritesAsync(favorites, timeout.Token), timeout.Token);
         }
@@ -52,7 +45,7 @@ public sealed class RecommendationsController(SemanticRecommendations recommenda
             return;
         }
 
-        var result = new { enabled, hasFavorites = favorites.Count > 0, results };
+        var result = new { enabled, hasFavorites = favorites.Length > 0, results };
         await ResponseWriter.SendAsync(context.Response, JsonSerializer.Serialize(result, JsonSerializerOptions.Web),
             HttpStatusCode.OK, "application/json; charset=utf-8");
     }

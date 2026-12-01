@@ -2,29 +2,25 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using GameHub.Server.Infrastructure;
+using GameHub.Orm;
 using Npgsql;
 using NpgsqlTypes;
 
 namespace GameHub.Server.Controllers;
 
-public sealed class FavoritesController(Database database)
+public sealed class FavoritesController(PgDb database)
 {
     private const int MaxGameJsonBytes = 16_384;
 
     public async Task ListAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
-        await using var connection = await database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
+        var games = await database.QueryAsync(
+            """
             SELECT game FROM public.user_favorites
-            WHERE user_id = @userId ORDER BY added_at DESC, rawg_game_id;
-            """, connection);
-        command.Parameters.AddWithValue("userId", userId);
-
-        var games = new List<JsonElement>();
-        await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
-            games.Add(JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)));
+            WHERE user_id = $1 ORDER BY added_at DESC, rawg_game_id;
+            """,
+            static reader => JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)),
+            parameters: new NpgsqlParameter<Guid> { TypedValue = userId });
 
         await ResponseWriter.SendAsync(
             context.Response, JsonSerializer.Serialize(games, JsonSerializerOptions.Web),
@@ -63,16 +59,22 @@ public sealed class FavoritesController(Database database)
                 .ToArray() ?? []
         };
 
-        await using var connection = await database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
+        await database.ExecuteAsync(
+            """
             INSERT INTO public.user_favorites (user_id, rawg_game_id, game)
-            VALUES (@userId, @gameId, @game)
+            VALUES ($1, $2, $3)
             ON CONFLICT (user_id, rawg_game_id) DO UPDATE SET game = excluded.game;
-            """, connection);
-        command.Parameters.AddWithValue("userId", userId);
-        command.Parameters.AddWithValue("gameId", game.Id);
-        command.Parameters.AddWithValue("game", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(game, JsonSerializerOptions.Web));
-        await command.ExecuteNonQueryAsync();
+            """,
+            parameters:
+            [
+                new NpgsqlParameter<Guid> { TypedValue = userId },
+                new NpgsqlParameter<int> { TypedValue = game.Id },
+                new NpgsqlParameter<string>
+                {
+                    NpgsqlDbType = NpgsqlDbType.Jsonb,
+                    TypedValue = JsonSerializer.Serialize(game, JsonSerializerOptions.Web)
+                }
+            ]);
         SendNoContent(context.Response);
     }
 
@@ -85,25 +87,22 @@ public sealed class FavoritesController(Database database)
             return;
         }
 
-        await using var connection = await database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
-            DELETE FROM public.user_favorites WHERE user_id = @userId AND rawg_game_id = @gameId;
-            """, connection);
-        command.Parameters.AddWithValue("userId", userId);
-        command.Parameters.AddWithValue("gameId", gameId);
-        await command.ExecuteNonQueryAsync();
+        await database.ExecuteAsync(
+            "DELETE FROM public.user_favorites WHERE user_id = $1 AND rawg_game_id = $2;",
+            parameters:
+            [
+                new NpgsqlParameter<Guid> { TypedValue = userId },
+                new NpgsqlParameter<int> { TypedValue = gameId }
+            ]);
         SendNoContent(context.Response);
     }
 
     public async Task ClearAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
-        await using var connection = await database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
-            DELETE FROM public.user_favorites WHERE user_id = @userId;
-            """, connection);
-        command.Parameters.AddWithValue("userId", userId);
-        await command.ExecuteNonQueryAsync();
-        SendNoContent(context.Response);       
+        await database.ExecuteAsync(
+            "DELETE FROM public.user_favorites WHERE user_id = $1;",
+            parameters: new NpgsqlParameter<Guid> { TypedValue = userId });
+        SendNoContent(context.Response);
     }
 
     private static void SendNoContent(HttpListenerResponse response)

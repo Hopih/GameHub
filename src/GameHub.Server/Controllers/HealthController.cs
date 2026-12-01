@@ -1,15 +1,15 @@
-﻿using System.Net;
+using System.Net;
 
-using GameHub.Server.Infrastructure;
+using GameHub.Orm;
 using Npgsql;
 
 namespace GameHub.Server.Controllers;
 
 public class HealthController
 {
-    private readonly Database _database;
+    private readonly PgDb _database;
 
-    public HealthController(Database database)
+    public HealthController(PgDb database)
     {
         _database = database;
     }
@@ -24,7 +24,8 @@ public class HealthController
         bool available;
         try
         {
-            available = await _database.CheckConnectionAsync();
+            available = await _database.QueryFirstOrDefaultAsync(
+                "SELECT 1", static reader => reader.GetInt32(0)) == 1;
         }
         catch (NpgsqlException exception)
         {

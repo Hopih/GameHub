@@ -1,29 +1,21 @@
-﻿using System.Net;
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using GameHub.Server.Infrastructure;
-using Npgsql;
+using GameHub.Orm;
+using GameHub.Server.Models;
 
 namespace GameHub.Server.Controllers;
 
-public sealed class SettingsController(Database database)
+public sealed class SettingsController(PgDb database)
 {
     private const int MaxSettingsJsonBytes = 1024;
     private static readonly RecommendationSettings DefaultSettings = new(Description: true, Personal: false);
 
     public async Task GetAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
-        await using var connection = await database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
-            SELECT by_personal AND NOT by_description
-            FROM public.user_recommendation_settings
-            WHERE user_id = @userId;
-            """, connection);
-        command.Parameters.AddWithValue("userId", userId);
-
-        await using var reader = await command.ExecuteReaderAsync();
-        var settings = await reader.ReadAsync() && reader.GetBoolean(0)
+        var stored = await database.Table<UserRecommendationSettings, Guid>().FindAsync(userId);
+        var settings = stored is { ByPersonal: true, ByDescription: false }
             ? new RecommendationSettings(Description: false, Personal: true)
             : DefaultSettings;
 
@@ -61,17 +53,12 @@ public sealed class SettingsController(Database database)
             return;
         }
 
-        await using var connection = await database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("""
-            INSERT INTO public.user_recommendation_settings (user_id, by_description, by_personal)
-            VALUES (@userId, @description, @personal)
-            ON CONFLICT (user_id) DO UPDATE
-            SET by_description = excluded.by_description, by_personal = excluded.by_personal;
-            """, connection);
-        command.Parameters.AddWithValue("userId", userId);
-        command.Parameters.AddWithValue("description", settings.Description);
-        command.Parameters.AddWithValue("personal", settings.Personal);
-        await command.ExecuteNonQueryAsync();
+        await database.Table<UserRecommendationSettings, Guid>().UpsertAsync(new UserRecommendationSettings
+        {
+            UserId = userId,
+            ByDescription = settings.Description,
+            ByPersonal = settings.Personal
+        });
 
         context.Response.StatusCode = (int)HttpStatusCode.NoContent;
         context.Response.Close();
