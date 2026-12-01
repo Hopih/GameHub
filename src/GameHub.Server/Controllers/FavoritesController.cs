@@ -2,21 +2,17 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using GameHub.Orm;
-using GameHub.Server.Models;
+using GameHub.Server.Infrastructure;
 
 namespace GameHub.Server.Controllers;
 
-public sealed class FavoritesController(PgDb database)
+public sealed class FavoritesController(FavoritesRepository favorites)
 {
     private const int MaxGameJsonBytes = 16_384;
 
     public async Task ListAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
-        var cards = await Favorites.Where(row => row.UserId == userId)
-            .OrderByDescending(row => row.AddedAt)
-            .ThenBy(row => row.GameId)
-            .SelectAsync(row => row.GameJson);
+        var cards = await favorites.ListAsync(userId);
         var games = cards.Select(card => JsonSerializer.Deserialize<JsonElement>(card)).ToArray();
 
         await ResponseWriter.SendAsync(
@@ -56,12 +52,7 @@ public sealed class FavoritesController(PgDb database)
                 .ToArray() ?? []
         };
 
-        await Favorites.UpsertAsync(new UserFavorite
-        {
-            UserId = userId,
-            GameId = game.Id,
-            GameJson = JsonSerializer.Serialize(game, JsonSerializerOptions.Web)
-        });
+        await favorites.SaveAsync(userId, game.Id, JsonSerializer.Serialize(game, JsonSerializerOptions.Web));
         SendNoContent(context.Response);
     }
 
@@ -74,17 +65,15 @@ public sealed class FavoritesController(PgDb database)
             return;
         }
 
-        await Favorites.DeleteAsync((userId, gameId));
+        await favorites.DeleteAsync(userId, gameId);
         SendNoContent(context.Response);
     }
 
     public async Task ClearAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
-        await Favorites.Where(row => row.UserId == userId).DeleteAsync();
+        await favorites.ClearAsync(userId);
         SendNoContent(context.Response);
     }
-
-    private PgTable<UserFavorite, (Guid, int)> Favorites => database.Table<UserFavorite, (Guid, int)>();
 
     private static void SendNoContent(HttpListenerResponse response)
     {
