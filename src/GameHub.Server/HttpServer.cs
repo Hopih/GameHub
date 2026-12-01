@@ -2,16 +2,36 @@ using System.Net;
 
 namespace GameHub.Server;
 
+public delegate Task RequestHandler(HttpListenerContext context);
+
+public delegate Task RequestMiddleware(HttpListenerContext context, RequestHandler next);
+
 public class HttpServer
 {
     private const int MaxConcurrentRequests = 32;
-    private readonly Router _router;
+    private readonly RequestHandler _handleRequest;
     private readonly StaticFileHandler _staticFiles;
 
-    public HttpServer(Router router, StaticFileHandler staticFiles)
+    public HttpServer(Router router, StaticFileHandler staticFiles, params RequestMiddleware[] middlewares)
     {
-        _router = router;
         _staticFiles = staticFiles;
+
+        RequestHandler handler = router.HandleAsync;
+        
+        for (var i = middlewares.Length - 1; i >= 0; i--)
+        {
+            var middleware = middlewares[i];
+            var next = handler;
+
+            Task RunMiddleware(HttpListenerContext context)
+            {
+                return middleware(context, next);
+            }
+
+            handler = RunMiddleware;
+        }
+
+        _handleRequest = handler;
     }
 
     public async Task RunAsync(string prefix)
@@ -40,7 +60,7 @@ public class HttpServer
                     continue;
                 }
 
-                await _router.HandleAsync(context);
+                await _handleRequest(context);
             }
             catch (Exception exception)
             {

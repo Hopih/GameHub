@@ -1,6 +1,7 @@
 using GameHub.Server;
 using GameHub.Server.Controllers;
 using GameHub.Server.Infrastructure;
+using GameHub.Server.Middleware;
 using GameHub.Server.Redis;
 using GameHub.Server.Auth;
 using Microsoft.Extensions.Options;
@@ -159,7 +160,13 @@ router.RegisterProtected("PUT", "/settings", tokenService, settingsController.Sa
 router.RegisterProtected("GET", "/steam/news/favorites", tokenService, steamNewsController.FavoritesAsync);
 
 var staticFiles = new StaticFileHandler(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
-var server = new HttpServer(router, staticFiles);
+using var recommendationRateLimit = new RecommendationRateLimitMiddleware();
+var server = new HttpServer(
+    router,
+    staticFiles,
+    RequestLoggingMiddleware.InvokeAsync,
+    RecommendationContentTypeMiddleware.InvokeAsync,
+    recommendationRateLimit.InvokeAsync);
 string prefix = args.Length > 0 ? args[0] : localHttpPrefix ?? "http://localhost:8080/";
 using var cleanupCancellation = new CancellationTokenSource();
 var cleanup = sessions.RunCleanupAsync(cleanupCancellation.Token);
