@@ -170,7 +170,7 @@ main[data-current-page="library"] #catalog-title {
     font-weight: 650;
 }
 
-.recommendation-form textarea {
+.recommendation-form :is(textarea, input, select) {
     width: 100%;
     padding: 12px 14px;
     background: #24282a;
@@ -184,11 +184,11 @@ main[data-current-page="library"] #catalog-title {
     resize: vertical;
 }
 
-.recommendation-form textarea::placeholder {
+.recommendation-form :is(textarea, input)::placeholder {
     color: #a7adab;
 }
 
-.recommendation-form textarea:focus-visible {
+.recommendation-form :is(textarea, input, select):focus-visible {
     outline: 2px solid var(--lime);
     outline-offset: 2px;
 }

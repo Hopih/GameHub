@@ -1,14 +1,11 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
-using GameHub.Orm;
 using GameHub.Server.Infrastructure;
-using GameHub.Server.Models;
 
 namespace GameHub.Server.Controllers;
 
-internal sealed class SteamNewsController(SteamClient steam, PgDb database)
+internal sealed class SteamNewsController(SteamClient steam, FavoriteSteamNews favorites)
 {
     public Task SearchAsync(HttpListenerContext context)
     {
@@ -20,57 +17,7 @@ internal sealed class SteamNewsController(SteamClient steam, PgDb database)
     }
 
     public Task FavoritesAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity) =>
-        SendResultsAsync(context.Response, async token =>
-        {
-            var titles = await database.Table<UserFavorite, (Guid, int)>()
-                .Where(row => row.UserId == userId)
-                .SelectAsync(row => PgFunctions.JsonText(row.GameJson, "name"), token);
-
-            return await LoadFavoritePostsAsync(
-                titles.OfType<string>().Select(title => title.Trim()).Where(title => title.Length > 0), token);
-        }, TimeSpan.FromSeconds(20));
-
-    private async Task<FavoritePost[]> LoadFavoritePostsAsync(IEnumerable<string> titles, CancellationToken token)
-    {
-        var posts = new ConcurrentBag<FavoritePost>();
-        var failures = 0;
-        await Parallel.ForEachAsync(titles.DistinctBy(NormalizeTitle), new ParallelOptions
-        {
-            CancellationToken = token,
-            MaxDegreeOfParallelism = 6
-        }, async (title, cancellation) =>
-        {
-            try
-            {
-                var matches = await steam.SearchAsync(title, cancellation);
-                var key = NormalizeTitle(title);
-                var game = matches.FirstOrDefault(match => NormalizeTitle(match.Name) == key);
-                if (game is null) return;
-
-                var news = await steam.GetNewsAsync(game.AppId, cancellation);
-                if (news.Length > 0)
-                {
-                    var post = news[0];
-                    posts.Add(new FavoritePost(game.AppId, title, post.Title, post.Url, post.PublishedAt));
-                }
-            }
-            catch (Exception error) when (error is HttpRequestException or JsonException)
-            {
-                Interlocked.Increment(ref failures);
-            }
-        });
-
-        if (posts.IsEmpty && failures > 0)
-            throw new HttpRequestException("Steam did not return any favorite game news.");
-
-        return posts.OrderByDescending(post => post.PublishedAt)
-            .ThenBy(post => post.GameName, StringComparer.OrdinalIgnoreCase)
-            .DistinctBy(post => post.AppId)
-            .ToArray();
-    }
-
-    private static string NormalizeTitle(string title) =>
-        string.Concat(title.Where(char.IsLetterOrDigit)).ToUpperInvariant();
+        SendResultsAsync(context.Response, token => favorites.LoadAsync(userId, token), TimeSpan.FromSeconds(20));
 
     public Task GetNewsAsync(HttpListenerContext context)
     {
@@ -103,6 +50,4 @@ internal sealed class SteamNewsController(SteamClient steam, PgDb database)
         await ResponseWriter.SendAsync(response, JsonSerializer.Serialize(new { results }, JsonSerializerOptions.Web),
             HttpStatusCode.OK, "application/json; charset=utf-8");
     }
-
-    private sealed record FavoritePost(uint AppId, string GameName, string Title, string Url, long PublishedAt);
 }

@@ -12,6 +12,10 @@ export function createRecommendations(favorites) {
         if (!selection) return;
         const { results, tags } = selection;
         renderGameCards(grid, results, favorites);
+        if (selection.unresolvedTags?.length) {
+            status.textContent = "Уточни теги в форме и повтори поиск.";
+            return;
+        }
         status.textContent = results.length
             ? tags.length ? `Подходящие теги — ${tags.join(", ")}.` : "Игры по твоему описанию."
             : "Не нашли подходящих игр. Попробуй изменить запрос.";

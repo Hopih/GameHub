@@ -20,6 +20,18 @@ internal sealed class SteamClient(HttpClient httpClient)
             .ToArray();
     }
 
+    public async Task<SteamGame?> FindUniqueGameAsync(string title, CancellationToken token)
+    {
+        var key = NormalizeTitle(title);
+        if (key.Length == 0) return null;
+        var games = await SearchAsync(title, token);
+        var matches = games.Where(game => NormalizeTitle(game.Name) == key).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    private static string NormalizeTitle(string title) =>
+        string.Concat(title.Where(char.IsLetterOrDigit)).ToUpperInvariant();
+
     public async Task<SteamPost[]> GetNewsAsync(uint appId, CancellationToken cancellationToken)
     {
         var url = $"https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid={appId}&count=8&maxlength=120";

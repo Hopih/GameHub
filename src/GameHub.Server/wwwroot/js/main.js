@@ -140,6 +140,8 @@ function initRecommendations() {
     const recommendations = createRecommendations(favorites);
     const form = document.getElementById("recommendation-form");
     const description = document.getElementById("recommendation-description");
+    const tagsInput = document.getElementById("recommendation-tags");
+    const tagChoices = document.getElementById("recommendation-tag-choices");
     const descriptionFields = document.getElementById("recommendation-description-fields");
     const search = document.getElementById("search-recommendations");
     const reset = document.getElementById("reset-recommendations");
@@ -159,7 +161,7 @@ function initRecommendations() {
     const defaultMode = modes.value;
     let mode = defaultMode;
     let accountVersion = 0;
-    let activeDescription = "";
+    let activeQuery = null;
     let latestRequest = 0;
     let latestPersonalRequest = 0;
 
@@ -239,26 +241,64 @@ function initRecommendations() {
     function applyMode(next) {
         if (next === mode) return;
         mode = next;
-        descriptionFields.hidden = description.disabled = search.hidden = mode !== "description";
+        descriptionFields.hidden = search.hidden = mode !== "description";
         void loadRecommendations();
         void loadPersonalRecommendations();
     }
 
     description.addEventListener("input", () => description.setCustomValidity(""));
+    tagsInput.addEventListener("input", () => {
+        description.setCustomValidity("");
+        tagsInput.setCustomValidity("");
+        tagChoices.replaceChildren();
+        tagChoices.hidden = true;
+    });
+
+    function showTagChoices(unresolved) {
+        tagChoices.replaceChildren();
+        for (const { input, suggestions } of unresolved) {
+            if (!suggestions.length) {
+                const message = document.createElement("p");
+                message.textContent = `Не удалось распознать «${input}». Измени или удали тег.`;
+                tagChoices.append(message);
+                continue;
+            }
+            const label = document.createElement("label");
+            label.textContent = `Что ты имеешь в виду под «${input}»?`;
+            const select = document.createElement("select");
+            select.dataset.term = input.toLowerCase();
+            select.required = true;
+            select.add(new Option("Выбери вариант", ""));
+            for (const option of suggestions) {
+                select.add(new Option(`${option.name} (${option.isGenre ? "жанр" : "тег"}, ${option.id.split(":")[1]})`, option.id));
+            }
+            label.append(select);
+            tagChoices.append(label);
+        }
+        tagChoices.hidden = false;
+    }
 
     form.addEventListener("submit", event => {
         event.preventDefault();
         if (mode !== "description") return;
-        description.value = description.value.trim();
-        description.setCustomValidity(description.value ? "" : "Введи описание игры.");
+        const terms = tagsInput.value.split(",").map(term => term.trim()).filter(Boolean);
+        const choices = new Map(Array.from(tagChoices.querySelectorAll("select"), select => [select.dataset.term, select.value]));
+        const tags = terms.map(term => choices.get(term.toLowerCase()) || term);
+        const text = description.value.trim();
+        description.setCustomValidity(text || tags.length ? "" : "Введи описание игры или теги.");
+        tagsInput.setCustomValidity(tags.length > 6 || tags.some(tag => tag.length > 100)
+            ? "Укажи до 6 тегов длиной до 100 символов каждый." : "");
         if (!form.reportValidity()) return;
-        activeDescription = description.value;
+        activeQuery = { description: text, tags, input: tagsInput.value };
         void loadRecommendations();
     });
     reset.addEventListener("click", () => {
         form.reset();
         description.setCustomValidity("");
-        activeDescription = "";
+        tagsInput.setCustomValidity("");
+        tagChoices.replaceChildren();
+        tagChoices.hidden = true;
+        activeQuery = null;
         description.focus();
         void loadRecommendations();
     });
@@ -273,7 +313,7 @@ function initRecommendations() {
 
     async function loadRecommendations() {
         const request = ++latestRequest;
-        const searching = mode === "description" && Boolean(activeDescription);
+        const searching = mode === "description" && Boolean(activeQuery);
         reset.hidden = descriptionResults.hidden = !searching;
         if (!searching) {
             recommendations.clear();
@@ -281,8 +321,10 @@ function initRecommendations() {
         }
         recommendations.startLoading();
         try {
-            const data = await getRecommendations(activeDescription);
+            const data = await getRecommendations(activeQuery.description, activeQuery.tags);
             if (request !== latestRequest) return;
+            if (data.unresolvedTags?.length && activeQuery.input === tagsInput.value)
+                showTagChoices(data.unresolvedTags);
             recommendations.setResults(data);
         } catch (error) {
             if (request !== latestRequest) return;

@@ -1,0 +1,340 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace GameHub.Server.Infrastructure;
+
+internal sealed class RecommendationTagResolver
+{
+    private const int PointBatchSize = 128;
+    private const int TagLimit = 3;
+    private const int TagSearchLimit = 8;
+    private const double MinBestTagScore = 0.82;
+    private const double MinTagScore = 0.80;
+    private const double MaxTagScoreGap = 0.027;
+    private const double MaxRelatedTagScoreGap = 0.065;
+    private const double MinRawgTagScore = 0.85;
+    private const double MinNamedRawgTagScore = 0.78;
+    private const double MinExplicitTagScore = 0.82;
+    private const double MinExplicitTagLead = 0.02;
+    private static readonly Regex WordSeparator = new(@"[^\p{L}\p{N}]+", RegexOptions.CultureInvariant);
+
+    private readonly HttpClient _httpClient;
+    private readonly EmbeddingClient _embeddings;
+    private readonly Uri _qdrantUrl;
+    private readonly RecommendationTag[] _tags;
+    private readonly RecommendationTag[] _rawgTags;
+    private readonly RawgTag[] _rawgSource;
+    private readonly Dictionary<string, RecommendationTag> _tagIds;
+    private readonly ILookup<string, RecommendationTag> _tagNames;
+    private readonly string _tagVersion;
+    private readonly string _rawgTagVersion;
+    private readonly SemaphoreSlim _indexLock = new(1);
+    private readonly SemaphoreSlim _rawgIndexLock = new(1);
+
+    public RecommendationTagResolver(HttpClient httpClient, EmbeddingClient embeddings, Uri qdrantUrl)
+    {
+        _embeddings = embeddings;
+        _httpClient = httpClient;
+        _qdrantUrl = qdrantUrl;
+        var directory = Path.Combine(AppContext.BaseDirectory, "Infrastructure");
+        var path = Path.Combine(directory, "RecommendationTags.json");
+        _tags = JsonSerializer.Deserialize<RecommendationTag[]>(File.ReadAllBytes(path), JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("Каталог тегов рекомендаций пуст.");
+        _tagVersion = EmbeddingClient.VersionHash(JsonSerializer.Serialize(_tags));
+
+        var rawgPath = Path.Combine(directory, "RawgRecommendationTags.json");
+        var rawgTags = JsonSerializer.Deserialize<RawgTag[]>(File.ReadAllBytes(rawgPath), JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("Каталог тегов RAWG пуст.");
+        var curatedSlugs = _tags.Where(tag => !tag.IsGenre).Select(tag => tag.Slug)
+            .ToHashSet(StringComparer.Ordinal);
+        _rawgSource = rawgTags.Where(tag => !curatedSlugs.Contains(tag.Slug))
+            .DistinctBy(tag => tag.Slug)
+            .ToArray();
+        _rawgTags = _rawgSource
+            .Select(tag => new RecommendationTag(
+                tag.Slug,
+                tag.RussianName ?? tag.Name,
+                tag.RussianName is null ? $"Video games featuring {tag.Name}." : $"Игры на тему «{tag.RussianName}». {tag.Name}.",
+                false))
+            .ToArray();
+        _rawgTagVersion = EmbeddingClient.VersionHash(JsonSerializer.Serialize(_rawgTags));
+
+        _tagIds = _tags.Concat(_rawgTags).DistinctBy(TagId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(TagId, StringComparer.OrdinalIgnoreCase);
+        var names = _tagIds.Values.SelectMany(tag => new[] { (tag.Name, tag), (tag.Slug, tag) });
+        var rawgNames = from source in rawgTags
+            let tag = _tagIds.GetValueOrDefault($"tag:{source.Slug}")
+            where tag is not null
+            from name in new[] { source.Name, source.RussianName }.Concat(source.Aliases ?? [])
+            where !string.IsNullOrWhiteSpace(name)
+            select (name, tag);
+        _tagNames = names.Concat(rawgNames).ToLookup(entry => NormalizeWords(entry.Item1), entry => entry.Item2);
+    }
+
+    public async Task<ResolvedTags> ResolveAsync(string[] terms, CancellationToken cancellationToken)
+    {
+        var explicitTags = terms.Select(FindExactTags).ToArray();
+        var unknown = Enumerable.Range(0, terms.Length).Where(i => explicitTags[i].Length == 0).ToArray();
+        string? version = null;
+        if (unknown.Length > 0)
+        {
+            version = await _embeddings.GetModelVersionAsync(cancellationToken);
+            var vectors = await _embeddings.EmbedAsync(unknown.Select(i => $"query: {terms[i]}").ToArray(), cancellationToken);
+            var (curated, rawg) = await GetTagCollectionsAsync(version, vectors[0].Length, cancellationToken);
+
+            for (var i = 0; i < unknown.Length; i++)
+                explicitTags[unknown[i]] = await ResolveTagVectorAsync(
+                    curated, rawg, vectors[i], cancellationToken);
+        }
+
+        var selected = new List<RecommendationTag>();
+        var unresolved = new List<UnresolvedTag>();
+        for (var i = 0; i < terms.Length; i++)
+        {
+            var matches = explicitTags[i];
+            if (matches.Length == 1 && matches[0].Confident)
+                selected.Add(matches[0].Tag);
+            else
+                unresolved.Add(new UnresolvedTag(terms[i], matches.Take(4)
+                    .Select(match => new TagOption(TagId(match.Tag), match.Tag.Name, match.Tag.IsGenre)).ToArray()));
+        }
+
+        return new ResolvedTags(selected.DistinctBy(TagId).ToArray(), unresolved.ToArray(), version);
+    }
+
+    private ExplicitTagMatch[] FindExactTags(string term)
+    {
+        if (_tagIds.TryGetValue(term, out var tagged))
+            return [new ExplicitTagMatch(tagged, true)];
+
+        var key = NormalizeWords(term);
+        if (key.Length == 0)
+            return [];
+
+        var matches = _tagNames[key].DistinctBy(TagId).ToArray();
+        return matches.Select(tag => new ExplicitTagMatch(tag, matches.Length == 1)).ToArray();
+    }
+
+    private async Task<ExplicitTagMatch[]> ResolveTagVectorAsync(string curated, string? rawg, float[] vector, CancellationToken token)
+    {
+        var curatedHits = FindTagsAsync(curated, _tags, vector, token);
+        var hits = rawg is null ? await curatedHits : (await Task.WhenAll(
+            curatedHits, FindTagsAsync(rawg, _rawgTags, vector, token))).SelectMany(matches => matches).ToArray();
+        var ranked = hits.OrderByDescending(hit => hit.Score).DistinctBy(hit => TagId(hit.Tag)).ToArray();
+        var best = ranked.FirstOrDefault();
+        if (best is null)
+            return [];
+        if (best.Score >= MinExplicitTagScore
+            && (ranked.Length == 1 || best.Score - ranked[1].Score >= MinExplicitTagLead))
+            return [new ExplicitTagMatch(best.Tag, true)];
+
+        var cutoff = Math.Max(MinNamedRawgTagScore, best.Score - MaxTagScoreGap);
+        return ranked.Where(hit => hit.Score >= cutoff).Select(hit => new ExplicitTagMatch(hit.Tag, false)).ToArray();
+    }
+
+    private static string TagId(RecommendationTag tag) => $"{(tag.IsGenre ? "genre" : "tag")}:{tag.Slug}";
+
+    public async Task<(WeightedTag[] Primary, WeightedTag[] Related)> MatchDescriptionAsync(
+        string description, string modelVersion, float[] queryVector, CancellationToken cancellationToken)
+    {
+        var (curated, rawg) = await GetTagCollectionsAsync(modelVersion, queryVector.Length, cancellationToken);
+        var hits = await FindTagsAsync(curated, _tags, queryVector, cancellationToken);
+        var bestScore = hits.FirstOrDefault()?.Score ?? 0;
+        var rawgMatch = rawg is null ? null
+            : await FindRawgMatchAsync(rawg, description, queryVector, bestScore, cancellationToken);
+
+        if (bestScore < MinBestTagScore && rawgMatch is null)
+            return ([], []);
+
+        var cutoff = Math.Max(MinTagScore, bestScore - MaxTagScoreGap);
+        var matches = bestScore < MinBestTagScore ? [] :
+            hits.Where(hit => hit.Score >= cutoff).Take(TagLimit - (rawgMatch is null ? 0 : 1)).ToArray();
+        var relatedCutoff = Math.Max(MinTagScore, bestScore - MaxRelatedTagScoreGap);
+        var related = bestScore < MinBestTagScore ? [] :
+            hits.Skip(matches.Length).Where(hit => hit.Score >= relatedCutoff).ToArray();
+        if (rawgMatch is not null)
+            matches = [rawgMatch, .. matches];
+        return (
+            matches.Select(hit => new WeightedTag(hit.Tag, hit.Score - MinTagScore, hit == rawgMatch)).ToArray(),
+            related.Select(hit => new WeightedTag(hit.Tag, hit.Score - relatedCutoff)).ToArray());
+    }
+
+    private async Task<TagMatch[]> FindTagsAsync(
+        string collection, RecommendationTag[] tags, float[] queryVector, CancellationToken cancellationToken,
+        int[]? ids = null)
+    {
+        using var response = await _httpClient.PostAsJsonAsync(
+            CollectionUri(collection, "/points/query"),
+            new
+            {
+                query = queryVector,
+                limit = TagSearchLimit,
+                with_payload = false,
+                filter = ids is null ? null : new { must = new[] { new { has_id = ids } } }
+            },
+            cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var search = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        return search.GetProperty("result").GetProperty("points").EnumerateArray()
+            .Select(hit => new TagMatch(tags[hit.GetProperty("id").GetInt32()], hit.GetProperty("score").GetDouble()))
+            .ToArray();
+    }
+
+    private async Task<TagMatch?> FindRawgMatchAsync(
+        string collection, string description, float[] vector, double curatedScore, CancellationToken cancellationToken)
+    {
+        var query = NormalizeWords(description);
+        var namedIds = _rawgSource.Select((tag, id) => new { Tag = tag, Id = id })
+            .Where(entry => NamesTag(query, entry.Tag))
+            .Select(entry => entry.Id)
+            .ToArray();
+        if (namedIds.Length > 0)
+        {
+            var named = await FindTagsAsync(collection, _rawgTags, vector, cancellationToken, namedIds);
+            var match = named.FirstOrDefault(hit => hit.Score >= MinNamedRawgTagScore);
+            if (match is not null)
+                return match;
+        }
+
+        if (curatedScore >= MinBestTagScore)
+            return null;
+
+        var hits = await FindTagsAsync(collection, _rawgTags, vector, cancellationToken);
+        return hits.FirstOrDefault(hit => hit.Score >= MinRawgTagScore);
+    }
+
+    private static bool NamesTag(string query, RawgTag tag)
+    {
+        var name = NormalizeWords(tag.Name);
+        var russian = NormalizeWords(tag.RussianName ?? "");
+        return query == name || query == russian
+            || name.Contains(' ') && ContainsPhrase(query, name)
+            || russian.Contains(' ') && ContainsPhrase(query, russian)
+            || tag.Aliases?.Any(alias => ContainsPhrase(query, NormalizeWords(alias))) == true;
+    }
+
+    private static string NormalizeWords(string text) =>
+        WordSeparator.Replace(text.ToLowerInvariant().Replace('ё', 'е'), " ").Trim();
+
+    private static bool ContainsPhrase(string text, string phrase) =>
+        phrase.Length > 0 && $" {text} ".Contains($" {phrase} ", StringComparison.Ordinal);
+
+    private async Task<(string Curated, string? Rawg)> GetTagCollectionsAsync(
+        string version, int dimensions, CancellationToken token)
+    {
+        var curated = $"gamehub_recommendation_tags_{version}_{_tagVersion}";
+        var rawg = $"gamehub_recommendation_rawg_tags_{version}_{_rawgTagVersion}";
+        await EnsureIndexAsync(curated, dimensions, token);
+        if (await GetPointCountAsync(rawg, token) == _rawgTags.Length)
+            return (curated, rawg);
+
+        _ = BuildRawgIndexAsync(rawg, dimensions);
+        return (curated, null);
+    }
+
+    private async Task EnsureIndexAsync(string collection, int dimensions, CancellationToken cancellationToken)
+    {
+        if (await GetPointCountAsync(collection, cancellationToken) == _tags.Length)
+            return;
+
+        await _indexLock.WaitAsync(cancellationToken);
+        try
+        {
+            await PopulateIndexAsync(collection, _tags, dimensions, cancellationToken);
+        }
+        finally
+        {
+            _indexLock.Release();
+        }
+    }
+
+    private async Task BuildRawgIndexAsync(string collection, int dimensions)
+    {
+        if (!_rawgIndexLock.Wait(0))
+            return;
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            await PopulateIndexAsync(collection, _rawgTags, dimensions, timeout.Token);
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Не удалось построить расширенный индекс тегов RAWG. {error.Message}");
+        }
+        finally
+        {
+            _rawgIndexLock.Release();
+        }
+    }
+
+    private async Task PopulateIndexAsync(
+        string collection, RecommendationTag[] tags, int dimensions, CancellationToken cancellationToken)
+    {
+        var count = await GetPointCountAsync(collection, cancellationToken);
+        if (count == tags.Length)
+            return;
+
+        if (count is null)
+        {
+            using var create = await _httpClient.PutAsJsonAsync(
+                CollectionUri(collection),
+                new { vectors = new { size = dimensions, distance = "Cosine" } },
+                cancellationToken);
+            if (!create.IsSuccessStatusCode && await GetPointCountAsync(collection, cancellationToken) is null)
+                create.EnsureSuccessStatusCode();
+        }
+
+        var firstId = 0;
+        foreach (var batch in tags.Chunk(PointBatchSize))
+        {
+            var vectors = new List<float[]>(batch.Length);
+            foreach (var inputs in batch.Chunk(EmbeddingClient.BatchSize))
+            {
+                vectors.AddRange(await _embeddings.EmbedAsync(
+                    inputs.Select(tag => $"passage: {tag.Name}. {tag.Description}").ToArray(), cancellationToken));
+            }
+
+            using var upsert = await _httpClient.PutAsJsonAsync(
+                CollectionUri(collection, "/points?wait=true"),
+                new
+                {
+                    points = batch.Select((tag, offset) => new
+                    {
+                        id = firstId + offset,
+                        vector = vectors[offset],
+                        payload = new { tag.Slug, tag.Name, tag.IsGenre }
+                    }).ToArray()
+                },
+                cancellationToken);
+            upsert.EnsureSuccessStatusCode();
+            firstId += batch.Length;
+        }
+    }
+
+    private async Task<int?> GetPointCountAsync(string collection, CancellationToken cancellationToken)
+    {
+        using var response = await _httpClient.GetAsync(CollectionUri(collection), cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+        response.EnsureSuccessStatusCode();
+        var data = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        return data.GetProperty("result").GetProperty("points_count").GetInt32();
+    }
+
+    private Uri CollectionUri(string collection, string path = "") =>
+        new(_qdrantUrl, $"/collections/{collection}{path}");
+
+    private sealed record RawgTag(string Slug, string Name, string? RussianName, string[]? Aliases);
+    private sealed record TagMatch(RecommendationTag Tag, double Score);
+    private sealed record ExplicitTagMatch(RecommendationTag Tag, bool Confident);
+}
+
+internal sealed record RecommendationTag(string Slug, string Name, string Description, bool IsGenre);
+internal sealed record ResolvedTags(RecommendationTag[] Selected, UnresolvedTag[] Unresolved, string? ModelVersion);
+internal sealed record WeightedTag(RecommendationTag Tag, double Weight, bool Preferred = false);
+
+public sealed record TagOption(string Id, string Name, bool IsGenre);
+public sealed record UnresolvedTag(string Input, TagOption[] Suggestions);

@@ -130,7 +130,8 @@ var favoritesRepository = new FavoritesRepository(database);
 var favoritesController = new FavoritesController(favoritesRepository);
 var settingsController = new SettingsController(database);
 var gamesController = new GamesController(rawgClient);
-var steamNewsController = new SteamNewsController(new SteamClient(httpClient) , database);
+var steamClient = new SteamClient(httpClient);
+var steamNewsController = new SteamNewsController(steamClient, new FavoriteSteamNews(database, rawgClient, steamClient));
 var rerankerUrl = string.Equals(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_ENABLED"), "false", StringComparison.OrdinalIgnoreCase)
     ? null : new Uri(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_URL") ?? "http://127.0.0.1:18083");
 var recommendations = new SemanticRecommendations(httpClient, rawgClient, embeddingsUrl, qdrantUrl, rerankerUrl);

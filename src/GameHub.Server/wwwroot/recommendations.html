@@ -52,8 +52,11 @@
                 <form id="recommendation-form" class="recommendation-form">
                     <div id="recommendation-description-fields" class="recommendation-description-fields">
                         <label for="recommendation-description">Какую игру ищешь?</label>
-                        <textarea id="recommendation-description" rows="3" maxlength="1000" required
+                        <textarea id="recommendation-description" rows="3" maxlength="1000"
                                   placeholder="Например, хочу строить заводы и прокладывать конвейеры"></textarea>
+                        <label for="recommendation-tags">Теги через запятую (до 6)</label>
+                        <input id="recommendation-tags" placeholder="Например, кооператив, выживание">
+                        <div id="recommendation-tag-choices" class="recommendation-description-fields" hidden></div>
                     </div>
                     <div class="recommendation-actions">
                         <button id="search-recommendations" class="button button-primary" type="submit">Подобрать игры</button>
@@ -83,7 +86,7 @@
             <h2 id="recommendation-settings-title">Настройка рекомендаций</h2>
             <fieldset>
                 <legend>Как подбирать игры</legend>
-                <label><input type="radio" name="recommendation-mode" value="description" checked> По описанию</label>
+                <label><input type="radio" name="recommendation-mode" value="description" checked> По описанию и тегам</label>
                 <label><input type="radio" name="recommendation-mode" value="personal"> По избранным играм из профиля</label>
             </fieldset>
             <p id="recommendation-settings-error" class="recommendation-settings-error" role="alert" hidden></p>
