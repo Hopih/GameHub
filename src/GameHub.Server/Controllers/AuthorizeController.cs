@@ -47,20 +47,13 @@ public class AuthorizeController
         var passwordHash = _passwordHasher.Hash(password);
         User user;
         try
-        {
-            user = await _database.Table<User, Guid>().QueryFirstOrDefaultAsync(
-                """
-                INSERT INTO public.users (nickname, email, password_hash)
-                VALUES ($1, $2, $3)
-                RETURNING id, nickname, email, password_hash, role, created_at;
-                """,
-                parameters:
-                [
-                    new NpgsqlParameter<string> { TypedValue = nickname },
-                    new NpgsqlParameter<string> { TypedValue = email },
-                    new NpgsqlParameter<string> { TypedValue = passwordHash }
-                ])
-                ?? throw new InvalidOperationException("Не удалось получить созданного пользователя.");
+        {   
+            user = await _database.Table<User, Guid>().InsertReturningAsync(new User
+            {
+                Nickname = nickname,
+                Email = email,
+                PasswordHash = passwordHash
+            });
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
         {
@@ -191,13 +184,9 @@ public class AuthorizeController
     }
 
     private Task<User?> FindUserByEmailAsync(string email) =>
-        _database.Table<User, Guid>().QueryFirstOrDefaultAsync(
-            """
-            SELECT id, nickname, email, password_hash, role, created_at
-            FROM public.users
-            WHERE lower(email) = lower($1);
-            """,
-            parameters: new NpgsqlParameter<string> { TypedValue = email });
+        _database.Table<User, Guid>()
+            .Where(user => PgFunctions.Lower(user.Email) == PgFunctions.Lower(email))
+            .FirstOrDefaultAsync();
 
     private static async Task<T?> ReadRequestAsync<T>(HttpListenerContext context) where T : class
     {

@@ -15,7 +15,7 @@ public class PgSession
         where TEntity : class, new()
         where TKey : notnull => new(this);
 
-    public async Task<int> ExecuteAsync(
+    internal async Task<int> ExecuteAsync(
         string sql,
         CancellationToken cancellationToken = default,
         params NpgsqlParameter[] parameters)
@@ -25,7 +25,7 @@ public class PgSession
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task<T?> QueryFirstOrDefaultAsync<T>(
+    internal async Task<T?> QueryFirstOrDefaultAsync<T>(
         string sql,
         Func<NpgsqlDataReader, T> read,
         CancellationToken cancellationToken = default,
@@ -37,7 +37,7 @@ public class PgSession
         return await reader.ReadAsync(cancellationToken) ? read(reader) : default;
     }
 
-    public async Task<IReadOnlyList<T>> QueryAsync<T>(
+    internal async Task<IReadOnlyList<T>> QueryAsync<T>(
         string sql,
         Func<NpgsqlDataReader, T> read,
         CancellationToken cancellationToken = default,
@@ -53,7 +53,32 @@ public class PgSession
         return rows;
     }
 
-    internal NpgsqlCommand CreateCommand(string sql)
+    public Task<DateTime> GetStatementTimestampAsync(CancellationToken cancellationToken = default) =>
+        QueryFirstOrDefaultAsync(
+            "SELECT statement_timestamp()", static reader => reader.GetDateTime(0), cancellationToken);
+
+    public async Task AcquireTransactionLockAsync(Guid key, CancellationToken cancellationToken = default)
+    {
+        RequireTransaction();
+        await ExecuteAsync(
+            "SELECT pg_advisory_xact_lock(hashtextextended(CAST($1 AS text), 0))",
+            cancellationToken, new NpgsqlParameter<Guid> { TypedValue = key });
+    }
+
+    internal NpgsqlTransaction RequireTransaction() =>
+        _transaction is { Connection: not null } active
+            ? active
+            : throw new InvalidOperationException("This operation requires an active PostgreSQL transaction.");
+
+    internal NpgsqlBatch CreateBatch()
+    {
+        if (_transaction is null)
+            return _dataSource!.CreateBatch();
+
+        return new NpgsqlBatch(RequireTransaction().Connection, _transaction);
+    }
+
+    private NpgsqlCommand CreateCommand(string sql)
     {
         if (_transaction is null)
             return _dataSource!.CreateCommand(sql);

@@ -4,7 +4,7 @@ using System.Text.Json;
 using GameHub.Orm;
 using GameHub.Server.Infrastructure;
 using GameHub.Server.Redis;
-using Npgsql;
+using GameHub.Server.Models;
 
 namespace GameHub.Server.Controllers;
 
@@ -14,21 +14,16 @@ public sealed class RecommendationsController(SemanticRecommendations recommenda
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         // При включённой настройке LEFT JOIN вернёт строку даже с пустым избранным.
-        var rows = await database.QueryAsync<(int Id, JsonElement Game)?>(
-            """
-            SELECT f.rawg_game_id, f.game
-            FROM public.user_recommendation_settings s
-            LEFT JOIN public.user_favorites f USING (user_id)
-            WHERE s.user_id = $1 AND s.by_personal AND NOT s.by_description
-            ORDER BY f.added_at DESC, f.rawg_game_id;
-            """,
-            static reader => reader.IsDBNull(0)
-                ? null
-                : (reader.GetInt32(0), JsonSerializer.Deserialize<JsonElement>(reader.GetString(1))),
-            timeout.Token,
-            new NpgsqlParameter<Guid> { TypedValue = userId });
+        var sortedFavorites = database.Table<UserFavorite, (Guid, int)>().Query()
+            .OrderByDescending(row => row.AddedAt)
+            .ThenBy(row => row.GameId);
+        var rows = await database.Table<UserRecommendationSettings, Guid>()
+            .Where(settings => settings.UserId == userId && settings.ByPersonal && !settings.ByDescription)
+            .LeftJoinAsync(sortedFavorites, settings => settings.UserId, favorite => favorite.UserId, timeout.Token);
         var enabled = rows.Count != 0;
-        var favorites = rows.Where(row => row.HasValue).Select(row => row.GetValueOrDefault()).ToArray();
+        var favorites = rows.Select(row => row.Right).OfType<UserFavorite>()
+            .Select(favorite => (Id: favorite.GameId, Game: JsonSerializer.Deserialize<JsonElement>(favorite.GameJson)))
+            .ToArray();
 
         JsonElement[] results;
         try

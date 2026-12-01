@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Npgsql;
 
 namespace GameHub.Orm.Catalog;
 
@@ -11,14 +10,8 @@ public sealed class GameCatalog(PgDb db)
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly Guid CatalogNamespace = new("d99913f7-1056-47e1-a511-2d46ddd175da");
 
-    public async Task EnsureSchemaAsync(CancellationToken cancellationToken = default)
-    {
-        await using var schema = typeof(GameCatalog).Assembly.GetManifestResourceStream("GameHub.Orm.Catalog.Schema")
-            ?? throw new InvalidOperationException("The catalog schema was not embedded.");
-        using var reader = new StreamReader(schema);
-        var sql = await reader.ReadToEndAsync(cancellationToken);
-        await db.InTransactionAsync((session, token) => session.ExecuteAsync(sql, token), cancellationToken);
-    }
+    public Task EnsureSchemaAsync(CancellationToken cancellationToken = default) =>
+        db.ApplySchemaAsync("GameHub.Orm.Catalog.Schema", cancellationToken);
 
     public async Task ImportAsync(Stream json, CancellationToken cancellationToken = default)
     {
@@ -60,6 +53,7 @@ public sealed class GameCatalog(PgDb db)
         {
             var tagTable = session.Table<Tag, string>();
             var gameTable = session.Table<Game, Guid>();
+            var linkTable = session.Table<GameTag, (Guid, string)>();
 
             foreach (var tag in tags.Values.OrderBy(tag => tag.Id, StringComparer.Ordinal))
                 await tagTable.UpsertAsync(tag, token);
@@ -67,37 +61,23 @@ public sealed class GameCatalog(PgDb db)
             foreach (var (game, tagIds) in games.Values.OrderBy(entry => entry.Game.Id))
             {
                 await gameTable.UpsertAsync(game, token);
-                await session.ExecuteAsync(
-                    "DELETE FROM public.game_tags WHERE game_id = $1",
-                    token,
-                    new NpgsqlParameter<Guid> { TypedValue = game.Id });
-
-                if (tagIds.Length != 0)
-                {
-                    await session.ExecuteAsync(
-                        "INSERT INTO public.game_tags (game_id, tag_id) SELECT $1, unnest($2::text[])",
-                        token,
-                        new NpgsqlParameter<Guid> { TypedValue = game.Id },
-                        new NpgsqlParameter<string[]> { TypedValue = tagIds });
-                }
+                await linkTable.Where(link => link.GameId == game.Id).DeleteAsync(token);
+                await linkTable.InsertManyAsync(
+                    tagIds.Select(tagId => new GameTag { GameId = game.Id, TagId = tagId }), token);
             }
         }, cancellationToken);
     }
 
-    public Task<IReadOnlyList<Game>> FindByTagAsync(string tagId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<Game>> FindByTagAsync(string tagId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tagId);
 
-        return db.Table<Game, Guid>().QueryAsync(
-            """
-            SELECT g.id, g.title, g.description
-            FROM public.game_tags AS gt
-            JOIN public.games AS g ON g.id = gt.game_id
-            WHERE gt.tag_id = $1
-            ORDER BY g.title, g.id
-            """,
-            cancellationToken,
-            new NpgsqlParameter<string> { TypedValue = tagId });
+        var links = db.Table<GameTag, (Guid, string)>().Where(link => link.TagId == tagId);
+        var rows = await db.Table<Game, Guid>().Query()
+            .OrderBy(game => game.Title)
+            .ThenBy(game => game.Id)
+            .InnerJoinAsync(links, game => game.Id, link => link.GameId, cancellationToken);
+        return rows.Select(row => row.Left).ToArray();
     }
 
     private static Guid CreateGameId(string title)

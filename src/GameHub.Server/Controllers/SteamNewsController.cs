@@ -4,7 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using GameHub.Orm;
 using GameHub.Server.Infrastructure;
-using Npgsql;
+using GameHub.Server.Models;
 
 namespace GameHub.Server.Controllers;
 
@@ -22,13 +22,12 @@ internal sealed class SteamNewsController(SteamClient steam, PgDb database)
     public Task FavoritesAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity) =>
         SendResultsAsync(context.Response, async token =>
         {
-            var titles = await database.QueryAsync(
-                "SELECT game->>'name' FROM public.user_favorites WHERE user_id = $1;",
-                static reader => reader.IsDBNull(0) ? "" : reader.GetString(0).Trim(),
-                token,
-                new NpgsqlParameter<Guid> { TypedValue = userId });
+            var titles = await database.Table<UserFavorite, (Guid, int)>()
+                .Where(row => row.UserId == userId)
+                .SelectAsync(row => PgFunctions.JsonText(row.GameJson, "name"), token);
 
-            return await LoadFavoritePostsAsync(titles.Where(title => title.Length > 0), token);
+            return await LoadFavoritePostsAsync(
+                titles.OfType<string>().Select(title => title.Trim()).Where(title => title.Length > 0), token);
         }, TimeSpan.FromSeconds(20));
 
     private async Task<FavoritePost[]> LoadFavoritePostsAsync(IEnumerable<string> titles, CancellationToken token)

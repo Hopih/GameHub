@@ -3,8 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameHub.Orm;
-using Npgsql;
-using NpgsqlTypes;
+using GameHub.Server.Models;
 
 namespace GameHub.Server.Controllers;
 
@@ -14,13 +13,11 @@ public sealed class FavoritesController(PgDb database)
 
     public async Task ListAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
-        var games = await database.QueryAsync(
-            """
-            SELECT game FROM public.user_favorites
-            WHERE user_id = $1 ORDER BY added_at DESC, rawg_game_id;
-            """,
-            static reader => JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)),
-            parameters: new NpgsqlParameter<Guid> { TypedValue = userId });
+        var cards = await Favorites.Where(row => row.UserId == userId)
+            .OrderByDescending(row => row.AddedAt)
+            .ThenBy(row => row.GameId)
+            .SelectAsync(row => row.GameJson);
+        var games = cards.Select(card => JsonSerializer.Deserialize<JsonElement>(card)).ToArray();
 
         await ResponseWriter.SendAsync(
             context.Response, JsonSerializer.Serialize(games, JsonSerializerOptions.Web),
@@ -59,22 +56,12 @@ public sealed class FavoritesController(PgDb database)
                 .ToArray() ?? []
         };
 
-        await database.ExecuteAsync(
-            """
-            INSERT INTO public.user_favorites (user_id, rawg_game_id, game)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (user_id, rawg_game_id) DO UPDATE SET game = excluded.game;
-            """,
-            parameters:
-            [
-                new NpgsqlParameter<Guid> { TypedValue = userId },
-                new NpgsqlParameter<int> { TypedValue = game.Id },
-                new NpgsqlParameter<string>
-                {
-                    NpgsqlDbType = NpgsqlDbType.Jsonb,
-                    TypedValue = JsonSerializer.Serialize(game, JsonSerializerOptions.Web)
-                }
-            ]);
+        await Favorites.UpsertAsync(new UserFavorite
+        {
+            UserId = userId,
+            GameId = game.Id,
+            GameJson = JsonSerializer.Serialize(game, JsonSerializerOptions.Web)
+        });
         SendNoContent(context.Response);
     }
 
@@ -87,23 +74,17 @@ public sealed class FavoritesController(PgDb database)
             return;
         }
 
-        await database.ExecuteAsync(
-            "DELETE FROM public.user_favorites WHERE user_id = $1 AND rawg_game_id = $2;",
-            parameters:
-            [
-                new NpgsqlParameter<Guid> { TypedValue = userId },
-                new NpgsqlParameter<int> { TypedValue = gameId }
-            ]);
+        await Favorites.DeleteAsync((userId, gameId));
         SendNoContent(context.Response);
     }
 
     public async Task ClearAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
-        await database.ExecuteAsync(
-            "DELETE FROM public.user_favorites WHERE user_id = $1;",
-            parameters: new NpgsqlParameter<Guid> { TypedValue = userId });
+        await Favorites.Where(row => row.UserId == userId).DeleteAsync();
         SendNoContent(context.Response);
     }
+
+    private PgTable<UserFavorite, (Guid, int)> Favorites => database.Table<UserFavorite, (Guid, int)>();
 
     private static void SendNoContent(HttpListenerResponse response)
     {

@@ -35,10 +35,25 @@ if (game is not null)
 ## Маппинг
 
 - Поставьте [Table] на класс с открытым конструктором без параметров. Для свойств с открытым чтением и записью укажите [Column] с именем колонки.
-- Отметьте одну колонку атрибутом [Key]. Модель должна содержать хотя бы одну колонку с данными. Первичный ключ назначает вызывающий код.
+- Отметьте ключевые колонки атрибутом [Key]. Для составного ключа пронумеруйте их через Column(Order = ...) с нуля и укажите ValueTuple как TKey, например Table<UserFavorite, (Guid, int)>().
+- DatabaseGeneratedOption.Identity обозначает колонку, которую при вставке заполняет PostgreSQL. DatabaseGeneratedOption.Computed исключает колонку из вставки и обновления. UpsertAsync требует ключ от вызывающего кода и обновляет только поля, участвующие во вставке.
 - Для свойств используйте типы, которые Npgsql умеет читать из соответствующих колонок. Для явного типа входного параметра можно указать TypeName в [Column].
-- FindAsync ищет по первичному ключу. InsertAsync, UpdateAsync, DeleteAsync и UpsertAsync возвращают число затронутых строк. Методы QueryAsync и QueryFirstOrDefaultAsync в PgTable принимают SQL, который возвращает все колонки модели под их именами из маппинга. В PgSession эти методы принимают функцию для чтения строк с произвольным набором колонок.
-- InTransactionAsync передаёт PgSession в функцию. Выполняйте команды через эту сессию последовательно. При исключении транзакция откатывается.
+- FindAsync ищет по первичному ключу. InsertAsync, InsertManyAsync, UpdateAsync, DeleteAsync и UpsertAsync возвращают число затронутых строк. InsertReturningAsync возвращает сохранённую сущность со значениями из базы.
+- InTransactionAsync передаёт PgSession в функцию. Выполняйте команды через эту сессию последовательно. При исключении транзакция откатывается. В этой сессии доступны ForUpdate и AcquireTransactionLockAsync.
+
+## Запросы
+
+Where принимает выражение над моделью. ORM переводит сравнения, NULL, логические операторы и функции PgFunctions в PostgreSQL, а значения передаёт параметрами. OrderBy, OrderByDescending и ThenBy задают сортировку. ToListAsync читает сущности, FirstOrDefaultAsync — первую сущность, SelectAsync — выбранное значение. LeftJoinAsync и InnerJoinAsync соединяют два запроса из одной сессии. В результате LEFT JOIN пустая правая сторона представлена null.
+
+~~~csharp
+var games = await db.Table<Game, Guid>()
+    .Where(game => PgFunctions.Lower(game.Title) == PgFunctions.Lower(title))
+    .OrderBy(game => game.Title)
+    .ThenBy(game => game.Id)
+    .ToListAsync(cancellationToken);
+~~~
+
+UpdateAsync с инициализатором задаёт только перечисленные свойства. Для такого обновления и для массового удаления требуется Where. Для удаления по ключу используется DeleteAsync на таблице.
 
 ## Импорт
 

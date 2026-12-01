@@ -7,7 +7,7 @@ namespace GameHub.Server.Models;
 [Table("users", Schema = "public")]
 public class User
 {
-    [Key, Column("id")]
+    [Key, Column("id"), DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public Guid Id { get; set; }
 
     [Column("nickname")]
@@ -20,9 +20,9 @@ public class User
     [Column("password_hash")]
     public string PasswordHash { get; set; } = string.Empty;
 
-    [Column("role")]
+    [Column("role"), DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public string Role { get; set; } = "player";
 
-    [Column("created_at")]
+    [Column("created_at"), DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

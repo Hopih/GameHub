@@ -24,8 +24,7 @@ public class HealthController
         bool available;
         try
         {
-            available = await _database.QueryFirstOrDefaultAsync(
-                "SELECT 1", static reader => reader.GetInt32(0)) == 1;
+            available = await _database.PingAsync();
         }
         catch (NpgsqlException exception)
         {

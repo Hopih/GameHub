@@ -40,5 +40,17 @@ public sealed class PgDb : PgSession, IAsyncDisposable
         return result;
     }
 
+    public async Task<bool> PingAsync(CancellationToken cancellationToken = default) =>
+        await QueryFirstOrDefaultAsync("SELECT 1", static reader => reader.GetInt32(0), cancellationToken) == 1;
+
+    internal async Task ApplySchemaAsync(string resourceName, CancellationToken cancellationToken)
+    {
+        using var schema = typeof(PgDb).Assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException($"Schema resource {resourceName} was not embedded.");
+        using var reader = new StreamReader(schema);
+        var sql = await reader.ReadToEndAsync(cancellationToken);
+        await InTransactionAsync((session, token) => session.ExecuteAsync(sql, token), cancellationToken);
+    }
+
     public ValueTask DisposeAsync() => _dataSource.DisposeAsync();
 }
