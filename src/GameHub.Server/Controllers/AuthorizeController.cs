@@ -14,13 +14,14 @@ public class AuthorizeController
     private const string RefreshCookie = "gamehub_refresh";
     private const int MaxRequestBytes = 16 * 1024;
     private readonly PgDb _database;
-    private readonly PasswordHasher _passwordHasher = new();
+    private readonly PasswordHasher _passwordHasher;
     private readonly TokenService _tokenService;
     private readonly RefreshSessions _sessions;
     
-    public AuthorizeController(PgDb database, TokenService tokenService, RefreshSessions sessions)
+    public AuthorizeController(PgDb database, PasswordHasher passwordHasher, TokenService tokenService, RefreshSessions sessions)
     {
         _database = database;
+        _passwordHasher = passwordHasher;
         _tokenService = tokenService;
         _sessions = sessions;
     }

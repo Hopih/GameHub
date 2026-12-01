@@ -17,13 +17,14 @@ public sealed class SemanticRecommendations
     private readonly GameReranker? _reranker;
     private readonly RecommendationTagResolver _tagResolver;
 
-    public SemanticRecommendations(HttpClient httpClient, RawgClient rawgClient, Uri embeddingsUrl, Uri qdrantUrl, Uri? rerankerUrl = null)
+    internal SemanticRecommendations(RawgClient rawgClient, EmbeddingClient embeddings, GameSearchIndex games,
+        RecommendationTagResolver tagResolver, GameReranker? reranker)
     {
         _rawgClient = rawgClient;
-        _embeddings = new EmbeddingClient(httpClient, embeddingsUrl);
-        _games = new GameSearchIndex(httpClient, qdrantUrl);
-        _reranker = rerankerUrl is null ? null : new GameReranker(httpClient, rerankerUrl, rawgClient, _games);
-        _tagResolver = new RecommendationTagResolver(httpClient, _embeddings, qdrantUrl);
+        _embeddings = embeddings;
+        _games = games;
+        _tagResolver = tagResolver;
+        _reranker = reranker;
     }
 
     public async Task<JsonElement[]> FindForFavoritesAsync(IReadOnlyList<(int Id, JsonElement Game)> favorites,

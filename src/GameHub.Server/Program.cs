@@ -5,12 +5,11 @@ using GameHub.Server.Infrastructure;
 using GameHub.Server.Middleware;
 using GameHub.Server.Redis;
 using GameHub.Server.Auth;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System.Text;
 using System.Text.Json;
 
-var router = new Router();
-var homeController = new HomeController();
 string? apiKey = Environment.GetEnvironmentVariable("RAWG_API_KEY");
 string? connectionString = Environment.GetEnvironmentVariable("GAMEHUB_CONNECTION_STRING");
 string? localHttpPrefix = null;
@@ -44,10 +43,16 @@ if (string.IsNullOrWhiteSpace(apiKey))
     throw new InvalidOperationException("Задайте RAWG_API_KEY или RawgApiKey в appsettings.Local.json.");
 }
 
-using var httpClient = new HttpClient();
-var rawgClient = new RawgClient(httpClient, apiKey);
 var embeddingsUrl = new Uri(Environment.GetEnvironmentVariable("GAMEHUB_EMBEDDINGS_URL") ?? "http://127.0.0.1:18081");
 var qdrantUrl = new Uri(Environment.GetEnvironmentVariable("GAMEHUB_QDRANT_URL") ?? "http://127.0.0.1:6333");
+
+var services = new ServiceCollection();
+var providerOptions = new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true };
+// Use the parameterless constructor so the client owns its default HTTP handler.
+services.AddSingleton(_ => new HttpClient());
+services.AddSingleton(provider => new RawgClient(provider.GetRequiredService<HttpClient>(), apiKey));
+services.AddSingleton(provider => new EmbeddingClient(provider.GetRequiredService<HttpClient>(), embeddingsUrl));
+services.AddSingleton(provider => new GameSearchIndex(provider.GetRequiredService<HttpClient>(), qdrantUrl));
 
 var command = args.FirstOrDefault();
 if (command is "--import-games" or "--backfill-game-tags")
@@ -67,6 +72,8 @@ if (command is "--import-games" or "--backfill-game-tags")
         return;
     }
 
+    services.AddSingleton<GameIndexImporter>();
+    await using var importProvider = services.BuildServiceProvider(providerOptions);
     using var importCancellation = new CancellationTokenSource();
     ConsoleCancelEventHandler cancelImport = (_, ev) =>
     {
@@ -76,8 +83,7 @@ if (command is "--import-games" or "--backfill-game-tags")
     Console.CancelKeyPress += cancelImport;
     try
     {
-        var importer = new GameIndexImporter(rawgClient, new EmbeddingClient(httpClient, embeddingsUrl),
-            new GameSearchIndex(httpClient, qdrantUrl));
+        var importer = importProvider.GetRequiredService<GameIndexImporter>();
         if (command == "--backfill-game-tags")
             await importer.BackfillPublishedTagsAsync(importCancellation.Token);
         else
@@ -121,22 +127,61 @@ if (string.IsNullOrWhiteSpace(jwtOptions.Issuer) || string.IsNullOrWhiteSpace(jw
     jwtOptions.AccessTokenMinutes <= 0 || jwtOptions.RefreshTokenDays <= 0)
     throw new InvalidOperationException("Проверьте издателя, получателя и сроки действия в разделе Jwt.");
 
-await using var database = new PgDb(connectionString);
-var healthController = new HealthController(database);
-var tokenService = new TokenService(Options.Create(jwtOptions));
-var sessions = new RefreshSessions(database, tokenService);
-var authorizeController = new AuthorizeController(database, tokenService, sessions);
-var favoritesRepository = new FavoritesRepository(database);
-var favoritesController = new FavoritesController(favoritesRepository);
-var settingsController = new SettingsController(database);
-var gamesController = new GamesController(rawgClient);
-var steamClient = new SteamClient(httpClient);
-var steamNewsController = new SteamNewsController(steamClient, new FavoriteSteamNews(database, rawgClient, steamClient));
 var rerankerUrl = string.Equals(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_ENABLED"), "false", StringComparison.OrdinalIgnoreCase)
     ? null : new Uri(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_URL") ?? "http://127.0.0.1:18083");
-var recommendations = new SemanticRecommendations(httpClient, rawgClient, embeddingsUrl, qdrantUrl, rerankerUrl);
 using var recommendationCache = await RecommendationCache.ConnectAsync(embeddingsUrl, qdrantUrl, rerankerUrl);
-var recommendationsController = new RecommendationsController(recommendations, database, recommendationCache);
+
+services.AddSingleton(_ => new PgDb(connectionString));
+services.AddSingleton(Options.Create(jwtOptions));
+services.AddSingleton<PasswordHasher>();
+services.AddSingleton<TokenService>();
+services.AddSingleton<RefreshSessions>();
+services.AddSingleton<FavoritesRepository>();
+services.AddSingleton<SteamClient>();
+services.AddSingleton<FavoriteSteamNews>();
+
+services.AddSingleton(recommendationCache);
+services.AddSingleton(provider => new RecommendationTagResolver(provider.GetRequiredService<HttpClient>(),
+    provider.GetRequiredService<EmbeddingClient>(), qdrantUrl));
+if (rerankerUrl is not null)
+{
+    services.AddSingleton(provider => new GameReranker(provider.GetRequiredService<HttpClient>(), rerankerUrl,
+        provider.GetRequiredService<RawgClient>(), provider.GetRequiredService<GameSearchIndex>()));
+}
+services.AddSingleton(provider => new SemanticRecommendations(provider.GetRequiredService<RawgClient>(),
+    provider.GetRequiredService<EmbeddingClient>(), provider.GetRequiredService<GameSearchIndex>(),
+    provider.GetRequiredService<RecommendationTagResolver>(), provider.GetService<GameReranker>()));
+
+services.AddSingleton<HealthController>();
+services.AddSingleton<HomeController>();
+services.AddSingleton<GamesController>();
+services.AddSingleton<RecommendationsController>();
+services.AddSingleton<SteamNewsController>();
+services.AddSingleton<AuthorizeController>();
+services.AddSingleton<FavoritesController>();
+services.AddSingleton<SettingsController>();
+
+services.AddSingleton<Router>();
+services.AddSingleton(_ => new StaticFileHandler(Path.Combine(AppContext.BaseDirectory, "wwwroot")));
+services.AddSingleton<RecommendationRateLimitMiddleware>();
+services.AddSingleton<RequestMiddleware>(RequestLoggingMiddleware.InvokeAsync);
+services.AddSingleton<RequestMiddleware>(RecommendationContentTypeMiddleware.InvokeAsync);
+services.AddSingleton<RequestMiddleware>(provider => provider.GetRequiredService<RecommendationRateLimitMiddleware>().InvokeAsync);
+services.AddSingleton(provider => new HttpServer(provider.GetRequiredService<Router>(),
+    provider.GetRequiredService<StaticFileHandler>(), provider.GetServices<RequestMiddleware>().ToArray()));
+
+await using var serverProvider = services.BuildServiceProvider(providerOptions);
+var router = serverProvider.GetRequiredService<Router>();
+var tokenService = serverProvider.GetRequiredService<TokenService>();
+var healthController = serverProvider.GetRequiredService<HealthController>();
+var homeController = serverProvider.GetRequiredService<HomeController>();
+var gamesController = serverProvider.GetRequiredService<GamesController>();
+var recommendationsController = serverProvider.GetRequiredService<RecommendationsController>();
+var steamNewsController = serverProvider.GetRequiredService<SteamNewsController>();
+var authorizeController = serverProvider.GetRequiredService<AuthorizeController>();
+var favoritesController = serverProvider.GetRequiredService<FavoritesController>();
+var settingsController = serverProvider.GetRequiredService<SettingsController>();
+
 router.Register("GET", "/health", healthController.CheckHealthAsync);
 router.Register("GET", "/health/db", healthController.CheckDatabaseAsync);
 router.Register("GET", "/", homeController.IndexAsync);
@@ -162,14 +207,8 @@ router.RegisterProtected("GET", "/settings", tokenService, settingsController.Ge
 router.RegisterProtected("PUT", "/settings", tokenService, settingsController.SaveAsync);
 router.RegisterProtected("GET", "/steam/news/favorites", tokenService, steamNewsController.FavoritesAsync);
 
-var staticFiles = new StaticFileHandler(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
-using var recommendationRateLimit = new RecommendationRateLimitMiddleware();
-var server = new HttpServer(
-    router,
-    staticFiles,
-    RequestLoggingMiddleware.InvokeAsync,
-    RecommendationContentTypeMiddleware.InvokeAsync,
-    recommendationRateLimit.InvokeAsync);
+var server = serverProvider.GetRequiredService<HttpServer>();
+var sessions = serverProvider.GetRequiredService<RefreshSessions>();
 string prefix = args.Length > 0 ? args[0] : localHttpPrefix ?? "http://localhost:8080/";
 using var cleanupCancellation = new CancellationTokenSource();
 var cleanup = sessions.RunCleanupAsync(cleanupCancellation.Token);
