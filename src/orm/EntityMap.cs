@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data.Common;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Npgsql;
@@ -122,7 +123,7 @@ internal sealed class EntityMap<TEntity> where TEntity : class, new()
     private string KeyFilter(int parameterOffset = 0) =>
         string.Join(" AND ", _keys.Select((column, index) => $"{column.SqlName} = {Placeholder(parameterOffset + index)}"));
 
-    internal TEntity Read(NpgsqlDataReader reader, int[] ordinals)
+    internal TEntity Read(DbDataReader reader, int[] ordinals)
     {
         var entity = new TEntity();
         for (var index = 0; index < _columns.Length; index++)
@@ -150,7 +151,7 @@ internal sealed class EntityMap<TEntity> where TEntity : class, new()
         return columns.Select(column => column.CreateParameter(column.Property.GetValue(entity))).ToArray();
     }
 
-    private static object ReadValue<T>(NpgsqlDataReader reader, int ordinal) =>
+    private static object ReadValue<T>(DbDataReader reader, int ordinal) =>
         reader.GetFieldValue<T>(ordinal)!;
 
     private static string Placeholder(int index) => "$" + (index + 1);
@@ -183,7 +184,7 @@ internal sealed class EntityMap<TEntity> where TEntity : class, new()
             var nullableType = Nullable.GetUnderlyingType(property.PropertyType);
             RequiresValue = property.PropertyType.IsValueType && nullableType is null;
             Read = ReadValueMethod.MakeGenericMethod(nullableType ?? property.PropertyType)
-                .CreateDelegate<Func<NpgsqlDataReader, int, object>>();
+                .CreateDelegate<Func<DbDataReader, int, object>>();
         }
 
         internal PropertyInfo Property { get; }
@@ -194,7 +195,7 @@ internal sealed class EntityMap<TEntity> where TEntity : class, new()
         internal int Order { get; }
         internal DatabaseGeneratedOption Generation { get; }
         internal bool RequiresValue { get; }
-        internal Func<NpgsqlDataReader, int, object> Read { get; }
+        internal Func<DbDataReader, int, object> Read { get; }
         internal string? DatabaseType { get; }
 
         internal NpgsqlParameter CreateParameter(object? value)

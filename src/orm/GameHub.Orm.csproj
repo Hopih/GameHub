@@ -8,5 +8,6 @@
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="10.0.4" />
     <EmbeddedResource Include="Schema/catalog.sql" LogicalName="GameHub.Orm.Catalog.Schema" />
+    <InternalsVisibleTo Include="GameHub.Tests" />
   </ItemGroup>
 </Project>

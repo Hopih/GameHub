@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\orm\GameHub.Orm.csproj" />
+    <InternalsVisibleTo Include="GameHub.Tests" />
   </ItemGroup>
 
 </Project>

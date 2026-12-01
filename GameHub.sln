@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameHub.Server", "src\GameH
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameHub.Orm", "src\orm\GameHub.Orm.csproj", "{EA84F7F2-BEB2-4A5B-A317-7710DBAA0727}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameHub.Tests", "src\tests\GameHub.Tests.csproj", "{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -43,6 +45,18 @@ Global
 		{EA84F7F2-BEB2-4A5B-A317-7710DBAA0727}.Release|x64.Build.0 = Release|Any CPU
 		{EA84F7F2-BEB2-4A5B-A317-7710DBAA0727}.Release|x86.ActiveCfg = Release|Any CPU
 		{EA84F7F2-BEB2-4A5B-A317-7710DBAA0727}.Release|x86.Build.0 = Release|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Debug|x64.Build.0 = Debug|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Debug|x86.Build.0 = Debug|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Release|Any CPU.Build.0 = Release|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Release|x64.ActiveCfg = Release|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Release|x64.Build.0 = Release|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Release|x86.ActiveCfg = Release|Any CPU
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -50,5 +64,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{01962C3B-6ECC-47C5-8EB3-CF24A09CDBDD} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{EA84F7F2-BEB2-4A5B-A317-7710DBAA0727} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{79B463B6-846F-4C6C-922A-6A2EAC6F9A22} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal
