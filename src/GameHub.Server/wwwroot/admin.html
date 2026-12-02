@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111314">
+    <title>Управление каталогом — GameHub</title>
+    <link rel="stylesheet" href="/css/main.css">
+    <link rel="stylesheet" href="/css/admin.css">
+    <script type="module" src="/js/admin.js"></script>
+</head>
+<body>
+    <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7.3"/><path d="m16.2 16.2 4.6 4.6"/></symbol>
+        <symbol id="icon-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+        <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    </svg>
+    <a class="skip-link" href="#main-content">Перейти к содержанию</a>
+    <header class="site-header">
+        <div class="header-inner admin-header">
+            <a class="brand" href="/" aria-label="GameHub — главная">Game<span>Hub</span></a>
+            <span class="admin-section">Администрирование</span>
+            <div class="account-actions">
+                <button id="account-entry" class="account-entry" type="button" disabled>Войти</button>
+                <button id="account-logout" class="account-logout" type="button" hidden>Выйти</button>
+            </div>
+        </div>
+    </header>
+
+    <main id="main-content" class="page-container admin-page" tabindex="-1">
+        <div class="admin-heading">
+            <h1>Управление каталогом</h1>
+            <button id="admin-new" class="button button-primary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Добавить игру</button>
+        </div>
+        <noscript><p>Для управления каталогом нужен JavaScript.</p></noscript>
+        <div id="admin-access" class="admin-panel admin-access">
+            <p id="admin-access-message" role="status">Проверяем доступ…</p>
+        </div>
+
+        <div id="admin-workspace" class="admin-workspace" hidden>
+            <section class="admin-panel" aria-labelledby="admin-catalog-title">
+                <div class="admin-panel-heading">
+                    <h2 id="admin-catalog-title">Игры</h2>
+                    <form id="admin-search-form" class="admin-search" role="search">
+                        <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
+                        <input id="admin-search" type="search" aria-label="Название или ID игры" placeholder="Название или ID игры" autocomplete="off">
+                        <button class="button button-secondary" type="submit">Найти</button>
+                    </form>
+                </div>
+                <div class="admin-list-head" aria-hidden="true"><span>Игра</span><span>Теги</span></div>
+                <ul id="admin-games" class="admin-games" aria-label="Игры в каталоге"></ul>
+                <div class="admin-list-message">
+                    <p id="admin-catalog-status" role="status"></p>
+                    <button id="admin-retry-games" type="button" class="text-link" hidden>Повторить загрузку</button>
+                </div>
+                <div id="catalog-pagination" class="admin-pagination" hidden>
+                    <span id="page-number" role="status"></span>
+                    <div class="admin-pagination-buttons">
+                        <button id="previous-page" type="button" class="button button-secondary" aria-label="Предыдущая страница"><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></button>
+                        <button id="next-page" type="button" class="button button-secondary" aria-label="Следующая страница"><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></button>
+                    </div>
+                </div>
+            </section>
+
+            <section id="admin-editor" class="admin-panel admin-editor" aria-labelledby="admin-editor-title">
+                <div class="admin-panel-heading"><h2 id="admin-editor-title" tabindex="-1">Карточка игры</h2></div>
+                <div id="admin-empty-editor" class="admin-empty">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-grid"/></svg>
+                    <p>Выбери игру в каталоге, чтобы изменить её теги.</p>
+                </div>
+                <form id="admin-game-form" hidden>
+                    <fieldset id="admin-fields">
+                        <div id="admin-game-identity" class="admin-game-identity" hidden>
+                            <strong id="admin-game-name"></strong>
+                            <span id="admin-game-id"></span>
+                        </div>
+                        <div id="admin-create-fields" class="admin-field-group" hidden>
+                            <label>Название<input id="admin-name" name="name" type="text" autocomplete="off" required disabled></label>
+                            <label>Описание<textarea id="admin-description" name="description" rows="4" required disabled></textarea></label>
+                        </div>
+                        <div class="admin-field-group">
+                            <div class="admin-tags-heading">
+                                <span>Теги игры</span>
+                                <span id="admin-tag-count"></span>
+                            </div>
+                            <ul id="admin-game-tags" class="admin-chips" aria-label="Теги игры"></ul>
+                            <p id="admin-no-tags" class="admin-muted" hidden>У игры пока нет тегов.</p>
+                            <label>Добавить тег<input id="admin-tag-search" type="search" placeholder="Найди тег по названию или slug" autocomplete="off" aria-controls="admin-tag-results"></label>
+                            <ul id="admin-tag-results" class="admin-tag-results" aria-label="Найденные теги" hidden></ul>
+                            <p id="admin-tag-status" class="admin-muted" role="status"></p>
+                            <button id="admin-retry-tags" type="button" class="text-link" hidden>Повторить загрузку тегов</button>
+                        </div>
+                        <div class="admin-editor-actions">
+                            <button id="admin-cancel" class="button button-secondary" type="button">Отмена</button>
+                            <button id="admin-save" class="button button-primary" type="submit">Сохранить</button>
+                        </div>
+                    </fieldset>
+                    <p id="admin-editor-error" class="admin-editor-error" role="alert"></p>
+                    <p id="admin-editor-status" class="admin-editor-status" role="status"></p>
+                </form>
+            </section>
+        </div>
+    </main>
+
+    <dialog id="account-dialog" class="account-dialog" aria-labelledby="account-title">
+        <div class="account-dialog-header">
+            <h2 id="account-title">Вход в GameHub</h2>
+            <button id="account-close" type="button" aria-label="Закрыть">×</button>
+        </div>
+        <p id="account-error" class="account-error" role="alert"></p>
+        <form id="account-login" class="account-form" action="/login" method="post">
+            <label>Email<input type="email" name="email" autocomplete="username" maxlength="120" required></label>
+            <label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>
+            <button class="button button-primary" type="submit">Войти</button>
+        </form>
+        <form id="account-register" class="account-form" action="/register" method="post" hidden>
+            <label>Ник<input type="text" name="nickname" autocomplete="nickname" maxlength="120" required></label>
+            <label>Email<input type="email" name="email" autocomplete="username" maxlength="120" required></label>
+            <label>Пароль<input type="password" name="password" autocomplete="new-password" required></label>
+            <button class="button button-primary" type="submit">Зарегистрироваться</button>
+        </form>
+        <button id="account-switch" class="text-link account-switch" type="button">Создать аккаунт</button>
+    </dialog>
+    <div id="notification" class="notification" role="status" aria-live="polite"></div>
+</body>
+</html>

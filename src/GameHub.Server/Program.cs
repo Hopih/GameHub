@@ -160,6 +160,7 @@ services.AddSingleton<SteamNewsController>();
 services.AddSingleton<AuthorizeController>();
 services.AddSingleton<FavoritesController>();
 services.AddSingleton<SettingsController>();
+services.AddSingleton<AdminPanelController>();
 
 services.AddSingleton<Router>();
 services.AddSingleton(_ => new StaticFileHandler(Path.Combine(AppContext.BaseDirectory, "wwwroot")));
@@ -181,6 +182,7 @@ var steamNewsController = serverProvider.GetRequiredService<SteamNewsController>
 var authorizeController = serverProvider.GetRequiredService<AuthorizeController>();
 var favoritesController = serverProvider.GetRequiredService<FavoritesController>();
 var settingsController = serverProvider.GetRequiredService<SettingsController>();
+var adminPanelController = serverProvider.GetRequiredService<AdminPanelController>();
 
 router.Register("GET", "/health", healthController.CheckHealthAsync);
 router.Register("GET", "/health/db", healthController.CheckDatabaseAsync);
@@ -206,6 +208,7 @@ router.RegisterProtected("DELETE","/favorites/clear", tokenService, favoritesCon
 router.RegisterProtected("GET", "/settings", tokenService, settingsController.GetAsync);
 router.RegisterProtected("PUT", "/settings", tokenService, settingsController.SaveAsync);
 router.RegisterProtected("GET", "/steam/news/favorites", tokenService, steamNewsController.FavoritesAsync);
+router.RegisterProtectedAdmin("GET", "/admin/games", tokenService, adminPanelController.GetGamesAsync);
 
 var server = serverProvider.GetRequiredService<HttpServer>();
 var sessions = serverProvider.GetRequiredService<RefreshSessions>();

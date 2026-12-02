@@ -55,4 +55,25 @@ public class Router
             await handler(context, userId, identity);
         });
     }
+    
+    public void RegisterProtectedAdmin(
+        string method,
+        string path,
+        TokenService tokens,
+        Func<HttpListenerContext, Task> handler)
+    {
+        RegisterProtected(method, path, tokens, async (context, _, identity) =>
+        {
+            if (!identity.HasClaim(AppClaims.Role, Roles.Admin))
+            {
+                await ResponseWriter.SendAsync(
+                    context.Response,
+                    "Доступ только для администратора.",
+                    HttpStatusCode.Forbidden);
+                return;
+            }
+            await handler(context);
+        });
+    }
+    
 }

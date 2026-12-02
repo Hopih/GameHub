@@ -1,0 +1,429 @@
+.admin-header {
+    gap: 20px;
+}
+
+.admin-section {
+    border-left: 1px solid var(--line);
+    padding-left: 20px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.admin-page {
+    max-width: 1330px;
+    padding-block: 36px 64px;
+}
+
+.admin-heading, .admin-panel-heading, .admin-tags-heading, .admin-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.admin-heading {
+    margin-bottom: 24px;
+}
+
+.admin-heading h1 {
+    margin: 0;
+    font-size: clamp(26px, 4vw, 40px);
+    line-height: 1.15;
+    letter-spacing: -.035em;
+}
+
+.admin-page .button {
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 13px;
+}
+
+.admin-page .button:disabled {
+    transform: none;
+    opacity: .48;
+    cursor: default;
+}
+
+.admin-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.admin-panel {
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+}
+
+.admin-access, .admin-panel-heading {
+    padding: 16px 20px;
+}
+
+.admin-access p, .admin-panel-heading h2 {
+    margin: 0;
+}
+
+.admin-panel-heading h2 {
+    font-size: 17px;
+}
+
+.admin-search {
+    display: flex;
+    position: relative;
+    gap: 8px;
+    min-width: 0;
+}
+
+.admin-search > .icon {
+    position: absolute;
+    left: 10px;
+    top: 11px;
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.admin-page input, .admin-page textarea {
+    width: 100%;
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 11px;
+    border: 1px solid #3a4040;
+    border-radius: 8px;
+    color: inherit;
+    background: var(--background);
+    font: inherit;
+    font-size: 14px;
+}
+
+.admin-page textarea {
+    resize: vertical;
+}
+
+.admin-page textarea:focus-visible {
+    outline: 2px solid var(--lime);
+    outline-offset: 3px;
+}
+
+.admin-search input {
+    padding-left: 35px;
+}
+
+.admin-games, .admin-chips, .admin-tag-results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.admin-list-head, .admin-game-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 18px;
+    align-items: center;
+    gap: 14px;
+    padding: 9px 20px;
+}
+
+.admin-list-head {
+    border-top: 1px solid var(--line);
+    background: #16191a;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.admin-game-row {
+    width: 100%;
+    min-height: 66px;
+    box-shadow: inset 0 1px var(--line);
+    background: transparent;
+    text-align: left;
+}
+
+.admin-game-row:hover {
+    background: var(--surface-hover);
+}
+
+.admin-game-row[aria-pressed="true"] {
+    box-shadow: inset 3px 0 var(--lime), inset 0 1px var(--line);
+    background: #252d20;
+}
+
+.admin-game-row:focus-visible {
+    position: relative;
+    outline-offset: -3px;
+}
+
+.admin-row-game {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.admin-cover {
+    position: relative;
+    display: grid;
+    flex: 0 0 52px;
+    height: 36px;
+    place-items: center;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #303832;
+    color: #d3ded5;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.admin-cover img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.admin-row-name {
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+}
+
+.admin-row-name small, .admin-muted, .admin-list-message, .admin-empty,
+.admin-game-identity span, .admin-tags-heading span + span, .admin-pagination {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.admin-row-name small {
+    margin-top: 3px;
+    font-size: 11px;
+}
+
+.admin-row-tags, .admin-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.admin-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 3px 7px;
+    border: 1px solid #3b453b;
+    border-radius: 6px;
+    background: #282f29;
+    color: #d8e2d9;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+button.admin-chip {
+    min-height: 32px;
+    text-align: left;
+}
+
+button.admin-chip:hover {
+    border-color: var(--lime);
+}
+
+.admin-game-row > .icon {
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
+}
+
+.admin-list-message {
+    padding-inline: 20px;
+}
+
+.admin-list-message p:empty, .admin-editor-error:empty, .admin-editor-status:empty, .admin-muted:empty {
+    display: none;
+}
+
+.admin-list-message .text-link {
+    margin-bottom: 15px;
+}
+
+.admin-pagination {
+    border-top: 1px solid var(--line);
+    padding: 10px 20px;
+}
+
+.admin-pagination-buttons {
+    display: flex;
+    gap: 7px;
+}
+
+.admin-pagination-buttons .button {
+    min-width: 36px;
+    min-height: 34px;
+    padding: 5px;
+}
+
+#previous-page .icon {
+    transform: rotate(180deg);
+}
+
+.admin-editor {
+    scroll-margin-top: 85px;
+}
+
+.admin-editor > .admin-panel-heading {
+    border-bottom: 1px solid var(--line);
+}
+
+.admin-empty {
+    display: grid;
+    min-height: 210px;
+    align-content: center;
+    justify-items: center;
+    gap: 12px;
+    padding: 20px;
+    text-align: center;
+}
+
+.admin-empty .icon {
+    width: 28px;
+    height: 28px;
+    color: var(--lime);
+}
+
+.admin-empty p, .admin-muted {
+    margin: 0;
+}
+
+#admin-fields {
+    display: grid;
+    gap: 18px;
+    min-width: 0;
+    margin: 0;
+    padding: 18px 20px 20px;
+    border: 0;
+}
+
+.admin-game-identity, .admin-field-group, .admin-field-group label {
+    display: grid;
+    gap: 6px;
+}
+
+.admin-game-identity strong {
+    font-size: 20px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.admin-field-group {
+    gap: 10px;
+}
+
+.admin-field-group label, .admin-tags-heading {
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.admin-tag-results {
+    display: grid;
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--background);
+}
+
+.admin-tag-results button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: transparent;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.admin-tag-results button:hover {
+    background: var(--surface-hover);
+}
+
+.admin-tag-results button small {
+    color: var(--muted);
+}
+
+.admin-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.admin-editor-error, .admin-editor-status {
+    margin: -4px 20px 16px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.admin-editor-error {
+    color: #ffb5ac;
+}
+
+.admin-editor-status {
+    color: var(--lime);
+}
+
+@media (max-width: 900px) {
+    .admin-workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-editor:has(#admin-game-form[hidden]) {
+        display: none;
+    }
+}
+
+@media (max-width: 560px) {
+    .admin-section {
+        display: none;
+    }
+
+    .admin-heading, .admin-panel-heading {
+        flex-wrap: wrap;
+    }
+
+    .admin-page {
+        padding-block: 24px 40px;
+    }
+
+    .admin-search {
+        flex-basis: 100%;
+    }
+
+    .admin-list-head, .admin-game-row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, .95fr) 14px;
+        gap: 7px;
+        padding-inline: 11px;
+    }
+
+    .admin-cover {
+        flex-basis: 35px;
+        height: 29px;
+    }
+
+    .admin-row-game {
+        gap: 6px;
+    }
+
+    .admin-row-name {
+        font-size: 13px;
+    }
+}

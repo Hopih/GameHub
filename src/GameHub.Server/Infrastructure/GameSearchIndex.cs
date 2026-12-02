@@ -179,6 +179,18 @@ internal sealed class GameSearchIndex(HttpClient http, Uri url)
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<JsonElement> GetAllAsync(string collection, int limit, CancellationToken token)
+    {
+        using var response = await http.PostAsJsonAsync(CollectionUri(collection, "/points/scroll"), new
+        {
+            limit,
+            with_payload = true,
+            with_vector = true
+        }, token);
+        var result = await ReadResultAsync(response, token);
+        return result;
+    }
+
     private Uri CollectionUri(string name, string path = "") => new(url, $"/collections/{name}{path}");
 
     private static async Task<JsonElement> ReadResultAsync(HttpResponseMessage response, CancellationToken token)
