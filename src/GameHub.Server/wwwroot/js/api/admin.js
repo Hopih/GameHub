@@ -20,13 +20,17 @@ export function createAdminApi(session) {
     }
 
     return {
-        async getGames(page, search) {
+        async getGames(page, search, cursor) {
             const params = new URLSearchParams({ page: String(page) });
             if (search) params.set("search", search);
+            if (cursor != null) params.set("cursor", String(cursor));
             const data = await read(`/admin/games?${params}`);
             if (!Array.isArray(data?.results) || !data.results.every(isGame)
                 || data.page !== page || typeof data.hasNext !== "boolean") {
                 throw new Error("Сервер вернул каталог в неизвестном формате.");
+            }
+            if (data.nextCursor != null && typeof data.nextCursor !== "string" && !Number.isSafeInteger(data.nextCursor)) {
+                throw new Error("Сервер вернул курсор в неизвестном формате.");
             }
             return data;
         },

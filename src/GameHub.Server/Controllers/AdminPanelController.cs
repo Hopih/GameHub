@@ -18,6 +18,20 @@ internal sealed class AdminPanelController
     
     public async Task GetGamesAsync(HttpListenerContext context)
     {
+        JsonElement result;
+        JsonElement? offset = null;
+        
+        var cursorParameter = context.Request.QueryString["cursor"];
+
+        if (cursorParameter is not null)
+        {
+            offset = JsonSerializer.Deserialize<JsonElement>(cursorParameter);
+        }
+        else
+        {
+            offset = JsonSerializer.Deserialize<JsonElement>("1");
+        }
+        
         var pageParameter = context.Request.QueryString["page"] ?? "1";
         if (!int.TryParse(pageParameter, out var page) || page < 1)
         {
@@ -25,24 +39,15 @@ internal sealed class AdminPanelController
                 "Параметр page должен быть целым числом больше нуля.", HttpStatusCode.BadRequest);
             return;
         }
-
+        
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var token = timeout.Token;
         var version = await _embeddings.GetModelVersionAsync(token);
         var collection = GameSearchIndex.Alias(version);
+        
+        result = await _index.GetAllAsync(collection, PageSize, token, offset);
 
-        JsonElement result;
-        JsonElement? offset = null;
-        var currentPage = 0;
-        do
-        {
-            result = await _index.GetAllAsync(collection, PageSize, token, offset);
-            offset = result.TryGetProperty("next_page_offset", out var nextOffset)
-                     && nextOffset.ValueKind != JsonValueKind.Null ? nextOffset : null;
-            currentPage++;
-        } while (currentPage < page && offset.HasValue);
-
-        IEnumerable<JsonElement> points = currentPage == page ? result.GetProperty("points").EnumerateArray() : [];
+        IEnumerable<JsonElement> points = result.GetProperty("points").EnumerateArray();
         var results = points.Select(point =>
         {
             var payload = point.GetProperty("payload");
@@ -58,9 +63,14 @@ internal sealed class AdminPanelController
             };
         }).ToArray();
 
+        JsonElement? nextCursor = null;
+        if (result.TryGetProperty("next_page_offset", out var nextOffset) && nextOffset.ValueKind != JsonValueKind.Null)
+        {
+            nextCursor = nextOffset;
+        }
+
         await ResponseWriter.SendAsync(context.Response,
-            JsonSerializer.Serialize(new { results, page, hasNext = offset.HasValue }),
+            JsonSerializer.Serialize(new { results, page, hasNext = nextCursor.HasValue, nextCursor }),
             HttpStatusCode.OK, "application/json; charset=utf-8");
     }
-    
 }

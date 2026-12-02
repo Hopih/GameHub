@@ -35,6 +35,7 @@ const retryTags = get("admin-retry-tags");
 const editorError = get("admin-editor-error");
 const editorStatus = get("admin-editor-status");
 const save = get("admin-save");
+const pageCursors = new Map();
 
 let accessRevision = 0;
 let catalogRequest = 0;
@@ -71,6 +72,7 @@ function showAccess(profile) {
         : "Войди с учётной записью администратора.";
     search.value = query = "";
     page = 1;
+    pageCursors.clear();
     games = [];
     tags = null;
     tagsFailed = false;
@@ -90,10 +92,12 @@ async function loadGames(targetPage = page) {
     gamesList.setAttribute("aria-busy", "true");
     pagination.render({ page, hasNext: false, disabled: true, hidden: games.length === 0 });
     try {
-        const data = await api.getGames(targetPage, query);
+        const data = await api.getGames(targetPage, query, pageCursors.get(targetPage));
         if (request !== catalogRequest) return;
         games = data.results;
         page = data.page;
+        if (data.nextCursor == null) pageCursors.delete(page + 1);
+        else pageCursors.set(page + 1, data.nextCursor);
         renderGames();
         catalogStatus.textContent = games.length ? "" : (query ? "Игры по этому запросу не найдены." : "В каталоге пока нет игр.");
         pagination.render({ page, hasNext: data.hasNext, disabled: false, hidden: page === 1 && !data.hasNext });
@@ -283,6 +287,7 @@ get("admin-search-form").addEventListener("submit", event => {
     games = [];
     gamesList.replaceChildren();
     page = 1;
+    pageCursors.clear();
     void loadGames(1);
 });
 addGame.addEventListener("click", () => {
