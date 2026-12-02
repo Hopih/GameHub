@@ -1,18 +1,10 @@
-﻿using StackExchange.Redis;
+﻿using System.Globalization;
+using GameHub.Server.Infrastructure;
 
 namespace GameHub.Server.Redis;
 
-public class SteamNewsCache
+internal sealed class SteamNewsCache(RedisCache redis, TimeSpan ttl)
 {
-    private readonly ConnectionMultiplexer? _connection;
-    private readonly TimeSpan _ttl;
-    private readonly string _prefix;
-
-    private SteamNewsCache(ConnectionMultiplexer? connection)
-    {
-        _connection = connection;
-        _ttl = TimeSpan.FromMinutes(10);
-        _prefix = "gamehub:steam:news";
-    }
-    
+    public Task<SteamPost[]> GetOrCreateAsync(uint appId, Func<Task<SteamPost[]>> load, CancellationToken token) =>
+        redis.GetOrCreateAsync(() => $"gamehub:steam:news:v1:{appId.ToString(CultureInfo.InvariantCulture)}", ttl, load, token);
 }

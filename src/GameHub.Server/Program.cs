@@ -129,7 +129,10 @@ if (string.IsNullOrWhiteSpace(jwtOptions.Issuer) || string.IsNullOrWhiteSpace(jw
 
 var rerankerUrl = string.Equals(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_ENABLED"), "false", StringComparison.OrdinalIgnoreCase)
     ? null : new Uri(Environment.GetEnvironmentVariable("GAMEHUB_RERANKER_URL") ?? "http://127.0.0.1:18083");
-using var recommendationCache = await RecommendationCache.ConnectAsync(embeddingsUrl, qdrantUrl, rerankerUrl);
+var cacheTtl = Environment.GetEnvironmentVariable("GAMEHUB_CACHE_TTL_SECONDS") is { } cacheTtlSeconds
+    ? TimeSpan.FromSeconds(int.Parse(cacheTtlSeconds)) : (TimeSpan?)null;
+ArgumentOutOfRangeException.ThrowIfLessThan(cacheTtl.GetValueOrDefault(), TimeSpan.Zero);
+using var redisCache = await RedisCache.ConnectAsync(cacheTtl != TimeSpan.Zero);
 
 services.AddSingleton(_ => new PgDb(connectionString));
 services.AddSingleton(Options.Create(jwtOptions));
@@ -137,10 +140,12 @@ services.AddSingleton<PasswordHasher>();
 services.AddSingleton<TokenService>();
 services.AddSingleton<RefreshSessions>();
 services.AddSingleton<FavoritesRepository>();
+services.AddSingleton(new SteamNewsCache(redisCache, cacheTtl ?? TimeSpan.FromMinutes(10)));
 services.AddSingleton<SteamClient>();
 services.AddSingleton<FavoriteSteamNews>();
 
-services.AddSingleton(recommendationCache);
+services.AddSingleton(new RecommendationCache(redisCache, cacheTtl ?? TimeSpan.FromMinutes(5),
+    embeddingsUrl, qdrantUrl, rerankerUrl));
 services.AddSingleton(provider => new RecommendationTagResolver(provider.GetRequiredService<HttpClient>(),
     provider.GetRequiredService<EmbeddingClient>(), qdrantUrl));
 if (rerankerUrl is not null)
