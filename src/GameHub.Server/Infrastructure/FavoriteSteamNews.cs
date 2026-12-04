@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using GameHub.Orm;
 using GameHub.Server.Models;
@@ -17,7 +18,7 @@ internal sealed class FavoriteSteamNews(PgDb database, RawgClient rawg, SteamCli
             .Where(row => row.UserId == userId)
             .LeftJoinAsync(Mappings.Query(), row => row.GameId, mapping => mapping.RawgGameId, token);
         var posts = new ConcurrentBag<FavoritePost>();
-        var failures = 0;
+        Exception? firstFailure = null;
         await Parallel.ForEachAsync(favorites, new ParallelOptions
         {
             CancellationToken = token,
@@ -39,12 +40,12 @@ internal sealed class FavoriteSteamNews(PgDb database, RawgClient rawg, SteamCli
             }
             catch (Exception error) when (error is HttpRequestException or JsonException)
             {
-                Interlocked.Increment(ref failures);
+                Interlocked.CompareExchange(ref firstFailure, error, null);
             }
         });
 
-        if (posts.IsEmpty && failures > 0)
-            throw new HttpRequestException("Steam did not return any favorite game news.");
+        if (posts.IsEmpty && firstFailure is not null)
+            ExceptionDispatchInfo.Throw(firstFailure);
 
         return posts.OrderByDescending(post => post.PublishedAt)
             .ThenBy(post => post.GameName, StringComparer.OrdinalIgnoreCase)

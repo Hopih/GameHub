@@ -43,6 +43,10 @@ internal sealed class SteamNewsController(SteamClient steam, FavoriteSteamNews f
         }
         catch (Exception error) when (error is HttpRequestException or JsonException)
         {
+            var failure = error is HttpRequestException httpError
+                ? (httpError.StatusCode?.ToString() ?? httpError.HttpRequestError.ToString())
+                : nameof(JsonException);
+            Console.Error.WriteLine($"Ошибка загрузки данных для новостей Steam ({failure}).");
             await ResponseWriter.SendAsync(response, "Не удалось получить данные из Steam.", HttpStatusCode.BadGateway);
             return;
         }

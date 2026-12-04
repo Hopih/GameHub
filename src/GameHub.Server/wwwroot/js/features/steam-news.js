@@ -67,6 +67,15 @@ export function initSteamNews(session) {
         favoriteStatus.textContent = "Загружаем новости избранных игр…";
         try {
             const response = await session.request("/steam/news/favorites", { signal });
+            if (signal.aborted) return;
+            if (response.status === 502 || response.status === 504) {
+                favoriteStatus.textContent = response.status === 504
+                    ? "Сервис новостей не ответил вовремя. Попробуй ещё раз."
+                    : "Сервис новостей временно недоступен. Попробуй ещё раз.";
+                favoriteRetry.hidden = false;
+                return;
+            }
+
             const articles = await readResults(response);
             if (signal.aborted) return;
             favoritePosts.replaceChildren(...articles.map(createPost));
