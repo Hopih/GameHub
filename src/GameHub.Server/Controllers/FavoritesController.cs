@@ -15,9 +15,7 @@ public sealed class FavoritesController(FavoritesRepository favorites)
         var cards = await favorites.ListAsync(userId);
         var games = cards.Select(card => JsonSerializer.Deserialize<JsonElement>(card)).ToArray();
 
-        await ResponseWriter.SendAsync(
-            context.Response, JsonSerializer.Serialize(games, JsonSerializerOptions.Web),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, games);
     }
 
     public async Task SaveAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
@@ -53,7 +51,7 @@ public sealed class FavoritesController(FavoritesRepository favorites)
         };
 
         await favorites.SaveAsync(userId, game.Id, JsonSerializer.Serialize(game, JsonSerializerOptions.Web));
-        SendNoContent(context.Response);
+        ResponseWriter.SendNoContent(context.Response);
     }
 
     public async Task DeleteAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
@@ -66,19 +64,13 @@ public sealed class FavoritesController(FavoritesRepository favorites)
         }
 
         await favorites.DeleteAsync(userId, gameId);
-        SendNoContent(context.Response);
+        ResponseWriter.SendNoContent(context.Response);
     }
 
     public async Task ClearAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
     {
         await favorites.ClearAsync(userId);
-        SendNoContent(context.Response);
-    }
-
-    private static void SendNoContent(HttpListenerResponse response)
-    {
-        response.StatusCode = (int)HttpStatusCode.NoContent;
-        response.Close();
+        ResponseWriter.SendNoContent(context.Response);
     }
 
     private sealed record FavoriteGame(

@@ -69,8 +69,6 @@ internal sealed class AdminPanelController
             nextCursor = nextOffset;
         }
 
-        await ResponseWriter.SendAsync(context.Response,
-            JsonSerializer.Serialize(new { results, page, hasNext = nextCursor.HasValue, nextCursor }),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, new { results, page, hasNext = nextCursor.HasValue, nextCursor });
     }
 }

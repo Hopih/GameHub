@@ -42,12 +42,7 @@ public class GamesController
             results = games.GetProperty("results")
         };
 
-        string responseJson = JsonSerializer.Serialize(response);
-        await ResponseWriter.SendAsync(
-            context.Response,
-            responseJson,
-            HttpStatusCode.OK,
-            "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, response);
     }
 
     private async Task<JsonElement> GetCatalogPageAsync(int page, string ordering, string? search)
@@ -95,10 +90,6 @@ public class GamesController
             };
         }).ToArray();
 
-        await ResponseWriter.SendAsync(
-            context.Response,
-            JsonSerializer.Serialize(new { results = games }),
-            HttpStatusCode.OK,
-            "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, new { results = games });
     }
 }

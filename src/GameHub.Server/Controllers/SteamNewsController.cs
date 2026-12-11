@@ -51,7 +51,6 @@ internal sealed class SteamNewsController(SteamClient steam, FavoriteSteamNews f
             return;
         }
 
-        await ResponseWriter.SendAsync(response, JsonSerializer.Serialize(new { results }, JsonSerializerOptions.Web),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(response, new { results });
     }
 }

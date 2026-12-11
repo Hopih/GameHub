@@ -19,9 +19,7 @@ public sealed class SettingsController(PgDb database)
             ? new RecommendationSettings(Description: false, Personal: true)
             : DefaultSettings;
 
-        await ResponseWriter.SendAsync(
-            context.Response, JsonSerializer.Serialize(settings, JsonSerializerOptions.Web),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, settings);
     }
 
     public async Task SaveAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
@@ -60,8 +58,7 @@ public sealed class SettingsController(PgDb database)
             ByPersonal = settings.Personal
         });
 
-        context.Response.StatusCode = (int)HttpStatusCode.NoContent;
-        context.Response.Close();
+        ResponseWriter.SendNoContent(context.Response);
     }
 
     private sealed record RecommendationSettings(

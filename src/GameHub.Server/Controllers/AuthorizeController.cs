@@ -63,9 +63,7 @@ public class AuthorizeController
             return;
         }
 
-        await ResponseWriter.SendAsync(
-            context.Response, JsonSerializer.Serialize(user, JsonSerializerOptions.Web),
-            HttpStatusCode.Created, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, user, HttpStatusCode.Created);
     }
 
     public async Task LoginAsync(HttpListenerContext context)
@@ -127,8 +125,7 @@ public class AuthorizeController
             await _sessions.RevokeAsync(token);
 
         SetRefreshCookie(context, "", 0);
-        context.Response.StatusCode = (int)HttpStatusCode.NoContent;
-        context.Response.Close();
+        ResponseWriter.SendNoContent(context.Response);
     }
 
     public async Task AuthAsync(HttpListenerContext context, Guid userId, ClaimsIdentity identity)
@@ -140,9 +137,7 @@ public class AuthorizeController
             email = identity.FindFirst(AppClaims.Email)?.Value,
             role = identity.FindFirst(AppClaims.Role)?.Value
         };
-        await ResponseWriter.SendAsync(
-            context.Response, JsonSerializer.Serialize(profile, JsonSerializerOptions.Web),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, profile);
     }
 
     private async Task SendSessionAsync(HttpListenerContext context, User user, string refreshToken, DateTime refreshExpiry)
@@ -150,9 +145,7 @@ public class AuthorizeController
         var (accessToken, expiresAt) = _tokenService.CreateAccessToken(user);
         var maxAge = Math.Max(0, (long)(refreshExpiry - DateTime.UtcNow).TotalSeconds);
         SetRefreshCookie(context, refreshToken, maxAge);
-        await ResponseWriter.SendAsync(
-            context.Response, JsonSerializer.Serialize(new { accessToken, expiresAt }, JsonSerializerOptions.Web),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, new { accessToken, expiresAt });
     }
 
     private static string? ReadRefreshCookie(HttpListenerRequest request)

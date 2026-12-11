@@ -32,7 +32,7 @@ internal sealed class RecommendationTagResolver
     private readonly string _rawgTagVersion;
     private readonly SemaphoreSlim _indexLock = new(1);
     private readonly SemaphoreSlim _rawgIndexLock = new(1);
-
+    
     public RecommendationTagResolver(HttpClient httpClient, EmbeddingClient embeddings, Uri qdrantUrl)
     {
         _embeddings = embeddings;

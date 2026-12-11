@@ -41,8 +41,7 @@ public sealed class RecommendationsController(SemanticRecommendations recommenda
         }
 
         var result = new { enabled, hasFavorites = favorites.Length > 0, results };
-        await ResponseWriter.SendAsync(context.Response, JsonSerializer.Serialize(result, JsonSerializerOptions.Web),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, result);
     }
 
     public async Task SearchAsync(HttpListenerContext context)
@@ -91,8 +90,7 @@ public sealed class RecommendationsController(SemanticRecommendations recommenda
             return;
         }
 
-        await ResponseWriter.SendAsync(context.Response, JsonSerializer.Serialize(result, JsonSerializerOptions.Web),
-            HttpStatusCode.OK, "application/json; charset=utf-8");
+        await ResponseWriter.SendJsonAsync(context.Response, result);
     }
 
     private sealed record SearchRequest(string? Description, string?[]? Tags);
